@@ -1,0 +1,32 @@
+name: Alpha checks
+on:
+  push:
+    branches: [main, release/gyert-alpha]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: gyert-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Validate Render schema
+        run: |
+          curl -fsSL --retry 3 https://render.com/schema/render.yaml.json -o "$RUNNER_TEMP/schema.json"
+          node infra/validate.js "$RUNNER_TEMP/schema.json"
+      - run: npx playwright install --with-deps chromium firefox
+      - name: Test PostgreSQL, Docker, HTTPS and WSS
+        run: bash infra/ci.sh

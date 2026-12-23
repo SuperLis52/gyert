@@ -1,0 +1,33 @@
+{
+  "name": "gyert",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "scripts": {
+    "start": "node services/api/start.js",
+    "test": "node --test tests/*.test.js",
+    "check": "prettier --check . && eslint apps services tests infra",
+    "browser": "node tests/acceptance.js"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@fastify/websocket": "11.3.8",
+    "argon2": "0.45.3",
+    "fastify": "5.12.10",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "jsdom": "31.3.0",
+    "prettier": "3.10.3",
+    "yaml": "2.9.1"
+  }
+}

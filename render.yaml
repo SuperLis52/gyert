@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+services:
+  - type: web
+    name: gyert-alpha
+    runtime: docker
+    branch: main
+    region: frankfurt
+    plan: free
+    autoDeployTrigger: off
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gyert-alpha-db
+          property: connectionString
+      - key: INVITE_ONLY
+        value: "true"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: OWNER_SECRET
+        generateValue: true
+databases:
+  - name: gyert-alpha-db
+    databaseName: gyert_alpha
+    user: gyert_alpha
+    region: frankfurt
+    plan: free
+    postgresMajorVersion: "18"
+    ipAllowList: []

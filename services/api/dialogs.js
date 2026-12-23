@@ -1,0 +1,140 @@
+import { transaction } from "./db.js";
+import { check, uuid, username } from "./security.js";
+
+const testText = {
+  format: "test-text-v1",
+  encode(body) {
+    check(
+      typeof body === "string" &&
+        body.trim() &&
+        body.isWellFormed() &&
+        !body.includes("\0") &&
+        [...body].length <= 4000,
+    );
+    return body;
+  },
+};
+function number(value, min = 0, max = 2147483647) {
+  check(
+    typeof value === "string" &&
+      /^\d{1,10}$/.test(value) &&
+      +value >= min &&
+      +value <= max,
+  );
+  return +value;
+}
+async function member(c, id, user, lock = false) {
+  const { rows } = await c.query(
+    `SELECT last_seq,CASE WHEN lo=$2 THEN hi ELSE lo END AS peer FROM dialogs WHERE id=$1 AND $2 IN (lo,hi) ${lock ? "FOR UPDATE" : ""}`,
+    [id, user],
+  );
+  check(rows.length, 404);
+  return rows[0];
+}
+export function dialogs(app, { pool, events, limit }, secured) {
+  app.post("/api/v1/users/lookup", secured, async (r) => {
+    limit("lookup" + r.user.id, 30);
+    const { rows } = await pool.query(
+      "SELECT id,username FROM users WHERE username=$1 AND id<>$2",
+      [username(r.body?.username), r.user.id],
+    );
+    check(rows.length, 404);
+    return rows[0];
+  });
+  const root = "/api/v1/dialogs";
+  app.post(root, secured, async (r) => {
+    limit("open" + r.user.id, 30);
+    const peer = uuid(r.body?.peer_id);
+    check(peer !== r.user.id);
+    const { rows } = await pool.query(
+      `INSERT INTO dialogs(lo,hi) SELECT LEAST($1::uuid,id),GREATEST($1::uuid,id)
+    FROM users WHERE id=$2 ON CONFLICT (lo,hi) DO UPDATE SET lo=excluded.lo RETURNING id`,
+      [r.user.id, peer],
+    );
+    check(rows.length, 404);
+    return rows[0];
+  });
+  app.get(
+    root,
+    secured,
+    async (r) =>
+      (
+        await pool.query(
+          `
+ SELECT d.id,u.username,d.updated_at,d.last_seq,left(last.body,90) AS preview,
+ (SELECT count(*)::int FROM messages n WHERE n.dialog_id=d.id AND n.seq>COALESCE(rc.seq,0) AND n.sender_id<>$1) AS unread
+ FROM members mb JOIN dialogs d ON d.id=mb.dialog_id JOIN users u ON u.id=mb.peer_id
+ LEFT JOIN messages last ON last.dialog_id=d.id AND last.seq=d.last_seq
+ LEFT JOIN read_cursors rc ON rc.dialog_id=d.id AND rc.user_id=mb.user_id
+ WHERE mb.user_id=$1 ORDER BY d.updated_at DESC,d.id`,
+          [r.user.id],
+        )
+      ).rows,
+  );
+  const path = root + "/:id/messages";
+  app.get(path, secured, async (r) => {
+    const id = uuid(r.params.id);
+    const { after, before, limit: size = "40" } = r.query;
+    check(after === undefined || before === undefined);
+    const forward = after !== undefined;
+    const cursor = number(forward ? after : (before ?? "2147483647"));
+    const count = number(size, 1, 80);
+    await member(pool, id, r.user.id);
+    const { rows } = await pool.query(
+      `SELECT * FROM messages WHERE dialog_id=$1 AND seq ${forward ? ">" : "<"} $2 ORDER BY seq ${forward ? "ASC" : "DESC"} LIMIT $3`,
+      [id, cursor, count],
+    );
+    return forward ? rows : rows.reverse();
+  });
+  app.post(path, secured, async (r) => {
+    const id = uuid(r.params.id),
+      sender = r.user.id;
+    limit("send" + sender, 150);
+    const nonce = uuid(r.body?.client_message_id);
+    const body = testText.encode(r.body.body);
+    check(r.body.testOnly === true);
+    const result = await transaction(pool, async (c) => {
+      const { peer } = await member(c, id, sender, true);
+      const { rows } = await c.query(
+        "SELECT * FROM messages WHERE dialog_id=$1 AND sender_id=$2 AND client_message_id=$3",
+        [id, sender, nonce],
+      );
+      if (rows.length) {
+        check(rows[0].body === body, 409);
+        return { message: rows[0] };
+      }
+      const next = await c.query(
+        "UPDATE dialogs SET last_seq=last_seq+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING last_seq",
+        [id],
+      );
+      const saved = await c.query(
+        `INSERT INTO messages(dialog_id,sender_id,client_message_id,seq,format,body)
+    VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [id, sender, nonce, next.rows[0].last_seq, testText.format, body],
+      );
+      return { peer, message: saved.rows[0] };
+    });
+    if (result.peer)
+      events.publish([sender, result.peer], {
+        type: "message.created",
+        dialog_id: id,
+        seq: result.message.seq,
+      });
+    return result.message;
+  });
+  app.post(root + "/:id/read", secured, async (r) => {
+    const id = uuid(r.params.id),
+      user = r.user.id;
+    const { last_seq } = await member(pool, id, user);
+    const seq = r.body?.seq;
+    check(Number.isInteger(seq) && seq > 0 && seq <= last_seq);
+    const { rows } = await pool.query(
+      `INSERT INTO read_cursors VALUES ($1,$2,$3) ON CONFLICT (user_id,dialog_id)
+   DO UPDATE SET seq=excluded.seq WHERE read_cursors.seq<excluded.seq RETURNING seq`,
+      [user, id, seq],
+    );
+    if (rows.length)
+      events.publish([user], { type: "receipt.updated", dialog_id: id, seq });
+    return { ok: true };
+  });
+}

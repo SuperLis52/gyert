@@ -1,0 +1,7 @@
+node_modules
+system
+AGENTS.md
+STATUS.md
+package-lock.json
+test-results
+playwright-report

@@ -1,0 +1,338 @@
+import { test } from "node:test";
+import { once } from "node:events";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import pg from "pg";
+import { createApp } from "../services/api/app.js";
+import { migrate } from "../services/api/db.js";
+import { random } from "../services/api/security.js";
+
+async function database() {
+  if (process.env.CI_DATABASE_URL) {
+    const connectionString = process.env.CI_DATABASE_URL;
+    assert.equal(new URL(connectionString).pathname, "/gyert_ci");
+    return new pg.Pool({ connectionString });
+  }
+  // Embedded Postgres has one connection. Serialize leases, including BEGIN..COMMIT.
+  const db = new PGlite();
+  let tail = Promise.resolve();
+  async function connect() {
+    const previous = tail;
+    let release;
+    tail = new Promise((done) => {
+      release = done;
+    });
+    await previous;
+    return {
+      release,
+      query: (sql, args) =>
+        args ? db.query(sql, args) : db.exec(sql).then((a) => a.at(-1)),
+    };
+  }
+  return {
+    connect,
+    async query(...a) {
+      const c = await connect();
+      try {
+        return await c.query(...a);
+      } finally {
+        c.release();
+      }
+    },
+    end: () => db.close(),
+  };
+}
+
+test("closed alpha contract", { timeout: 90000 }, async (t) => {
+  const pool = await database();
+  const host = "alpha.invalid",
+    origin = "https://" + host;
+  const env = {
+    APP_ORIGIN: origin,
+    SESSION_SECRET: random(),
+    OWNER_SECRET: random(),
+    INVITE_ONLY: "true",
+  };
+  let app = await createApp(pool, env);
+  t.after(async () => {
+    for (const socket of app.websocketServer.clients) socket.terminate();
+    await app.close();
+    await pool.end();
+  });
+  const base = { host, origin, "x-gyert": "1" };
+  async function api(
+    path,
+    cookie = "",
+    payload,
+    status = 200,
+    extra = {},
+    method = payload ? "POST" : "GET",
+  ) {
+    const res = await app.inject({
+      method,
+      url: "/api/v1/" + path,
+      payload,
+      headers: { ...base, cookie, ...extra },
+    });
+    assert.equal(
+      res.statusCode,
+      status,
+      method + " " + path + " returned " + res.statusCode,
+    );
+    return {
+      data: res.json(),
+      cookie: res.headers["set-cookie"]?.split(";")[0],
+      flags: res.headers["set-cookie"]?.split(";").slice(1).join(";"),
+    };
+  }
+  const owner = { authorization: "Bearer " + env.OWNER_SECRET };
+  const invite = async () =>
+    (await api("owner/invites", "", {}, 201, owner)).data;
+  const password = random();
+  const register = (username, code, status) =>
+    api(
+      "auth/register",
+      "",
+      { username, invite: code, password, testOnly: true },
+      status,
+    );
+  const socket = (cookie, from = origin) =>
+    app.injectWS("/api/v1/ws", {
+      socket: { remoteAddress: "192.0.2.1" },
+      headers: { host, origin: from, cookie },
+    });
+  await t.test("01 readiness, origin and anonymous access", async () => {
+    assert.equal((await app.inject("/readyz")).statusCode, 503);
+    await migrate(pool);
+    assert.equal((await app.inject("/readyz")).statusCode, 200);
+    await api("dialogs", "", null, 401);
+    await api("owner/invites", "", {}, 403);
+    await api("owner/invites", "", {}, 403, {
+      ...owner,
+      origin: "https://other.invalid",
+    });
+    await api("owner/invites", "", {}, 403, { ...owner, "x-gyert": "0" });
+    await api("auth/register", "", {}, 400);
+    await api("me", "", null, 403, { host: "other.invalid" });
+  });
+  let a, b, c, first;
+  await t.test(
+    "02/03 single use, revoked, expired and case collision rollback",
+    async () => {
+      const revoked = await invite();
+      await api("owner/revoke", "", { id: revoked.id }, 200, owner);
+      await register("alpha1", revoked.code, 403);
+      const expired = await invite();
+      await pool.query("UPDATE invites SET expires_at=now() WHERE id=$1", [
+        expired.id,
+      ]);
+      await register("alpha1", expired.code, 403);
+      first = await invite();
+      a = await register("Alpha1", first.code);
+      assert.match(a.flags, /HttpOnly; Secure; SameSite=Strict/);
+      await register("bravo2", first.code, 403);
+      const second = await invite();
+      await register("ALPHA1", second.code, 409);
+      b = await register("bravo2", second.code);
+      c = await register("third3", (await invite()).code);
+      assert.notEqual(a.data.id, b.data.id);
+      assert.deepEqual(
+        (await api("users/lookup", b.cookie, { username: "AlphA1" })).data,
+        a.data,
+      );
+      await api("users/lookup", b.cookie, { username: "alpha" }, 404);
+      const { rows } = await pool.query("SELECT password_hash FROM identities");
+      assert.match(rows[0].password_hash, /^\$argon2id\$/);
+    },
+  );
+  await t.test("02 concurrent redemption has exactly one winner", async () => {
+    const { code } = await invite();
+    const attempts = await Promise.all(
+      ["delta4", "gamma5"].map((username) =>
+        app.inject({
+          method: "POST",
+          url: "/api/v1/auth/register",
+          headers: base,
+          payload: { username, password, invite: code, testOnly: true },
+        }),
+      ),
+    );
+    assert.deepEqual(attempts.map((res) => res.statusCode).sort(), [200, 403]);
+  });
+  let chat, path;
+  await t.test("04 simultaneous creation", async () => {
+    const [x, y] = await Promise.all([
+      api("dialogs", a.cookie, { peer_id: b.data.id }),
+      api("dialogs", b.cookie, { peer_id: a.data.id }),
+    ]);
+    assert.equal(x.data.id, y.data.id);
+    chat = "dialogs/" + x.data.id;
+    path = chat + "/messages";
+  });
+  const message = (body) => ({
+    body,
+    client_message_id: randomUUID(),
+    testOnly: true,
+  });
+  const content = message("<script>alert(1)</script>\n💬");
+  let ws;
+  await t.test("05/06/08 membership, push, retry and conflict", async () => {
+    await api(path, c.cookie, null, 404);
+    await api(path, a.cookie, null, 401, { "x-gyert-user": b.data.id });
+    await api(path, a.cookie, { ...content, testOnly: false }, 400);
+    await api("dialogs", a.cookie, { peer_id: a.data.id }, 400);
+    await api(path + "?before=10&after=1", a.cookie, null, 400);
+    await api(path, c.cookie, content, 404);
+    await api(chat + "/read", c.cookie, { seq: 1 }, 404);
+    await api(chat + "/attachments", c.cookie, null, 404);
+    await assert.rejects(socket(c.cookie, "https://other.invalid"), /403/);
+    const outsider = await socket(c.cookie);
+    const leaks = [];
+    outsider.on("message", (x) => leaks.push(x));
+    ws = await socket(b.cookie);
+    const event = once(ws, "message");
+    const [saved, again] = await Promise.all([
+      api(path, a.cookie, { ...content, sender_id: c.data.id }),
+      api(path, a.cookie, content),
+    ]);
+    assert.equal(saved.data.sender_id, a.data.id);
+    assert.equal(saved.data.body, content.body);
+    assert.equal(saved.data.id, again.data.id);
+    const notice = JSON.parse((await event)[0]);
+    assert.equal(notice.type, "message.created");
+    assert.equal(notice.body, undefined);
+    await api(path, a.cookie, { ...content, body: "changed" }, 409);
+    await api(path, b.cookie, message(" "), 400);
+    await api(path, b.cookie, message("a".repeat(4001)), 400);
+    assert.equal(leaks.length, 0);
+    outsider.close();
+  });
+  await t.test("07/10 unread cursor and 120 consecutive messages", async () => {
+    for (let i = 1; i < 120; i++) {
+      await api(path, a.cookie, message(String(i)));
+      if (i === 2)
+        assert.equal((await api("dialogs", b.cookie)).data[0].unread, 3);
+    }
+    let cursor = "",
+      all = [];
+    for (let i = 0; i < 3; i++) {
+      const page = (await api(path + cursor, b.cookie)).data;
+      all = [...page, ...all];
+      cursor = "?before=" + page[0].seq;
+    }
+    assert.deepEqual(
+      all.map((m) => m.seq),
+      Array.from({ length: 120 }, (_, i) => i + 1),
+    );
+    assert.equal((await api(path + "?after=117", b.cookie)).data.length, 3);
+    await api(chat + "/read", b.cookie, { seq: 121 }, 400);
+    for (const seq of [120, 1]) await api(chat + "/read", b.cookie, { seq });
+    assert.equal((await api("dialogs", b.cookie)).data[0].unread, 0);
+  });
+  await t.test("09 logout, session revocation and login", async () => {
+    const closed = once(ws, "close");
+    await api("auth/logout", b.cookie, {});
+    assert.equal((await closed)[0], 4001);
+    await api(path, b.cookie, null, 401);
+    await assert.rejects(socket(b.cookie), /401/);
+    const login = await api("auth/login", "", {
+      username: b.data.username,
+      password,
+    });
+    const session = (await api("sessions", login.cookie)).data[0];
+    await api("sessions/" + session.id, a.cookie, {}, 404, {}, "DELETE");
+    await api("sessions/" + session.id, login.cookie, {}, 200, {}, "DELETE");
+    await api("me", login.cookie, null, 401);
+  });
+  await t.test("11 repeat migration and application restart", async () => {
+    await app.close();
+    await migrate(pool);
+    app = await createApp(pool, env);
+    await register("again9", first.code, 403);
+    assert.equal((await api(path + "?limit=1", a.cookie)).data[0].seq, 120);
+  });
+  await t.test("DOM to SQL without opening a listening port", async (t) => {
+    const { JSDOM } = await import("jsdom");
+    const { setTimeout: pause } = await import("node:timers/promises");
+    const html = await app.inject({ url: "/", headers: { host } });
+    const dom = new JSDOM(html.body, { url: origin, pretendToBeVisual: true });
+    const { window } = dom,
+      { document } = window;
+    t.after(() => dom.window.close());
+    // jsdom has no native modal top layer. Playwright exercises the browser implementation.
+    window.HTMLDialogElement.prototype.showModal ??= function () {
+      this.open = true;
+    };
+    Object.assign(globalThis, {
+      document,
+      window,
+      history: window.history,
+      location: window.location,
+      localStorage: window.localStorage,
+      matchMedia: () => ({ matches: false }),
+    });
+    let cookie = "";
+    globalThis.fetch = async (url, { method, headers, body }) => {
+      const res = await app.inject({
+        url,
+        method,
+        headers: { host, origin, cookie, ...headers },
+        payload: body,
+      });
+      if (res.headers["set-cookie"])
+        cookie = res.headers["set-cookie"].split(";")[0];
+      return new Response(res.body, { status: res.statusCode });
+    };
+    globalThis.WebSocket = class {
+      constructor() {
+        socket(cookie).then((ws) => {
+          this.connection = ws;
+          ws.on("message", (data) => this.onmessage({ data: data.toString() }));
+          ws.on("close", (code) => this.onclose({ code }));
+          this.onopen();
+        });
+      }
+      close() {
+        this.connection?.close();
+      }
+    };
+    const get = (selector) => document.querySelector(selector);
+    async function wait(fn) {
+      for (let i = 0; i < 200; i++) {
+        if (fn()) return;
+        await pause(20);
+      }
+      assert.fail("Timed out: " + fn.toString());
+    }
+    await import("../apps/client/app.js");
+    await wait(() => get(".tabs"));
+    const inputs = document.querySelectorAll("form input");
+    inputs[0].value = b.data.username;
+    inputs[1].value = password;
+    get("form").requestSubmit();
+    await wait(() => get(".row"));
+    get(".search input").value = "@Alpha1";
+    get(".search").requestSubmit();
+    await wait(() => get(".match button"));
+    get(".match button").click();
+    await wait(() => document.querySelectorAll(".bubble").length === 40);
+    for (const n of [80, 120]) {
+      get(".older").click();
+      await wait(() => document.querySelectorAll(".bubble").length === n);
+    }
+    const input = get("textarea");
+    input.value = "reply";
+    input.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Enter", isComposing: true }),
+    );
+    assert.equal(input.value, "reply");
+    input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter" }));
+    await wait(() => get(".mine:not(.pending) span")?.textContent === "reply");
+    await wait(() => get(".row b") === null);
+    get(".selfname").click();
+    await wait(() => get(".session"));
+    get(".danger").click();
+    await wait(() => get(".tabs"));
+  });
+});

@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  username,
+  uuid,
+  config,
+  random,
+  limits,
+} from "../services/api/security.js";
+test("canonical username and reserved names", () => {
+  assert.equal(username("ALPha01"), "alpha01");
+  for (const name of [
+    "bad_1",
+    "1test",
+    "никто",
+    "Admin",
+    "GyertAI",
+    "support",
+    "аlpha",
+    "x".repeat(33),
+    [],
+    null,
+  ])
+    assert.throws(() => username(name));
+  assert.throws(() => uuid("1"));
+});
+test("fail closed and separate token purposes", () => {
+  const env = {
+    APP_ORIGIN: "https://test.invalid",
+    SESSION_SECRET: random(),
+    OWNER_SECRET: random(),
+    INVITE_ONLY: "true",
+  };
+  const { digest, authorize } = config(env);
+  assert.equal(authorize("Bearer " + env.OWNER_SECRET), true);
+  assert.equal(authorize(""), false);
+  assert.notEqual(digest("invite", "a"), digest("session", "a"));
+  for (const patch of [
+    { INVITE_ONLY: "false" },
+    { APP_ORIGIN: "http://test.invalid" },
+    { OWNER_SECRET: env.SESSION_SECRET },
+  ])
+    assert.throws(() => config({ ...env, ...patch }));
+  const { limit } = limits();
+  limit("x", 1);
+  assert.throws(() => limit("x", 1));
+});
+
+test("13 allowlisted web assets contain no secret references or insecure transports", async () => {
+  const { createApp } = await import("../services/api/app.js");
+  const host = "alpha.invalid";
+  const app = await createApp(
+    {},
+    {
+      APP_ORIGIN: "https://" + host,
+      SESSION_SECRET: random(),
+      OWNER_SECRET: random(),
+      INVITE_ONLY: "true",
+    },
+  );
+  for (const url of [
+    "/",
+    "/owner",
+    "/alpha1",
+    "/style.css",
+    "/app.js",
+    "/state.js",
+    "/ui.js",
+    "/transport.js",
+    "/ru.js",
+    "/mark.svg",
+  ]) {
+    const res = await app.inject({ url, headers: { host } });
+    assert.equal(res.statusCode, 200);
+    assert.match(
+      res.headers["content-security-policy"],
+      /frame-ancestors 'none'/,
+    );
+    assert.doesNotMatch(
+      res.body.replaceAll("http://www.w3.org/2000/svg", ""),
+      /localhost|127\.0\.0\.1|http:\/\/|\bws:\/\/|DATABASE_URL|SESSION_SECRET|OWNER_SECRET|\.innerHTML/,
+    );
+  }
+  for (const url of [
+    "/AGENTS.md",
+    "/.env",
+    "/system/MASTER.md",
+    "/services/api/app.js",
+    "/api/v1/missing",
+  ]) {
+    assert.equal(
+      (await app.inject({ url, headers: { host } })).statusCode,
+      404,
+    );
+  }
+  await app.close();
+});

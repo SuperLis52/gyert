@@ -1,0 +1,113 @@
+import Fastify from "fastify";
+import cookie from "@fastify/cookie";
+import websocket from "@fastify/websocket";
+import { readFile } from "node:fs/promises";
+import argon from "argon2";
+import { auth } from "./auth.js";
+import { dialogs } from "./dialogs.js";
+import { channel } from "./events.js";
+import { check, config, limits, random, passwordOptions } from "./security.js";
+import { ready } from "./db.js";
+
+export async function createApp(pool, env) {
+  const settings = config(env);
+  const app = Fastify({
+    logger: false,
+    trustProxy: 1,
+    bodyLimit: 32768,
+    requestTimeout: 15000,
+  });
+  await app.register(cookie);
+  await app.register(websocket, {
+    options: { maxPayload: 512, perMessageDeflate: false },
+  });
+  const events = channel(pool);
+  const deps = {
+    pool,
+    settings,
+    events,
+    ...limits(),
+    dummy: await argon.hash(random(), passwordOptions),
+  };
+  app.addHook("preClose", async () => events.stop());
+  app.addHook("onRequest", async (r, reply) => {
+    reply.headers({
+      "Cache-Control": "no-store",
+      "Content-Security-Policy":
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' wss://" +
+        settings.host +
+        "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Strict-Transport-Security": "max-age=31536000",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    });
+    if (["/healthz", "/readyz"].includes(r.url)) return;
+    check(r.headers.host === settings.host, 403);
+    deps.limit("ip:" + r.ip, 900);
+    if (r.headers.origin !== undefined)
+      check(r.headers.origin === settings.origin, 403);
+    if (r.headers.upgrade || !["GET", "HEAD"].includes(r.method)) {
+      check(r.headers.origin === settings.origin, 403);
+      if (!r.headers.upgrade)
+        check(
+          r.headers["x-gyert"] === "1" &&
+            r.headers["content-type"]?.split(";")[0] === "application/json",
+          403,
+        );
+    }
+  });
+  app.setErrorHandler((err, r, reply) => {
+    const status =
+      err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+    if (status === 500)
+      console.error("request failed", r.routeOptions.url, err.name);
+    reply.code(status).send({ error: status });
+  });
+  app.setNotFoundHandler((_, reply) => reply.code(404).send({ error: 404 }));
+  app.get("/healthz", async () => ({ ok: true }));
+  app.get("/readyz", async (_, reply) => {
+    const ok = await ready(pool).catch(() => false);
+    return reply.code(ok ? 200 : 503).send({ ok });
+  });
+  const secured = auth(app, deps);
+  dialogs(app, deps, secured);
+  events.attach(app, secured);
+  function asset(name, mime) {
+    return async (_, reply) =>
+      reply
+        .type(mime)
+        .send(
+          await readFile(new URL("../../apps/client/" + name, import.meta.url)),
+        );
+  }
+  const page = asset("index.html", "text/html; charset=utf-8");
+  app.get("/", page);
+  app.get("/owner", page);
+  app.get("/:username", async (r, reply) => {
+    check(/^[a-z][a-z0-9]{4,31}$/i.test(r.params.username), 404);
+    return page(r, reply);
+  });
+  for (const file of [
+    "app.js",
+    "state.js",
+    "transport.js",
+    "ru.js",
+    "ui.js",
+    "style.css",
+    "mark.svg",
+  ]) {
+    app.get(
+      "/" + file,
+      asset(
+        file,
+        file.endsWith(".js")
+          ? "text/javascript; charset=utf-8"
+          : file.endsWith(".svg")
+            ? "image/svg+xml"
+            : "text/css",
+      ),
+    );
+  }
+  return app;
+}

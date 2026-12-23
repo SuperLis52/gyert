@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!apps/
+!apps/client/
+!apps/client/*
+!services/
+!services/api/
+!services/api/*.js
+!db/
+!db/migrations/
+!db/migrations/*.sql
