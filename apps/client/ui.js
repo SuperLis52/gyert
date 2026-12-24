@@ -97,11 +97,17 @@ export const date = (d) =>
     month: "long",
     year: "numeric",
   });
-export function bubble(m, user) {
+export function bubble(m, user, reply, quote) {
   const mine = m.sender_id === user;
   return div(
     "bubble" + (mine ? " mine" : ""),
+    m.format === "test-text-v1" ? text("strong", t.legacy, "legacy") : null,
+    quote,
     text("span", m.body),
-    text("small", clock(m.created_at) + (mine ? " · " + t.accepted : "")),
+    div(
+      "bubble-meta",
+      reply ? button(t.reply, reply, "reply") : null,
+      text("small", clock(m.created_at) + (mine ? " · " + t.accepted : "")),
+    ),
   );
 }

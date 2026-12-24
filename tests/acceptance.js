@@ -51,6 +51,8 @@ async function observe(page) {
     if (r.method() === "POST" && r.url().endsWith("/messages")) {
       const payload = r.postDataJSON();
       if (
+        Object.keys(payload).sort().join(",") !==
+          "body,client_message_id,format" ||
         payload.format !== "openpgp-v1" ||
         !payload.body.startsWith("-----BEGIN PGP MESSAGE-----") ||
         payload.body.includes("<b>safe</b>")
@@ -131,10 +133,30 @@ async function run() {
   await send(left, value);
   await expect(right.locator(".bubble span")).toHaveText(value, { timeout });
   assert.equal(await right.locator(".bubble b").count(), 0);
+  stage = "reply";
+  await right.locator(".reply").click();
+  await expect(right.locator(".reply-prompt")).toContainText("<b>safe</b>");
+  await right.getByRole("button", { name: t.cancelReply }).click();
+  await expect(right.locator(".reply-prompt")).toBeHidden();
+  await right.locator(".reply").click();
   await send(right, "reply");
   await expect(left.locator(".bubble").last()).toContainText("reply", {
     timeout,
   });
+  await expect(left.locator("button.quoted")).toHaveText(
+    "💬 <b>safe</b> line two",
+  );
+  await left.locator("button.quoted").click();
+  await expect(left.locator(".bubble").first()).toBeFocused();
+  await left.locator(".search-chat").click();
+  const search = left.locator(".chat-search input");
+  await search.fill("REPLY");
+  await expect(left.locator(".hit")).toHaveCount(1);
+  await expect(left.locator(".hit span")).toHaveText("reply");
+  await search.fill("no matches");
+  await expect(left.locator(".chat-search [role=status]")).toHaveText("0");
+  await search.press("Escape");
+  await expect(left.locator(".chat-search")).toBeHidden();
   stage = "06";
   await ca.setOffline(true);
   await left.locator("textarea").fill("reconnect");
@@ -155,6 +177,9 @@ async function run() {
   await expect(again.locator(".row b")).toHaveText("3", { timeout });
   await again.locator(".row").click();
   await expect(again.locator(".bubble")).toHaveCount(6, { timeout });
+  await expect(again.locator("button.quoted")).toHaveText(
+    "💬 <b>safe</b> line two",
+  );
   await expect(again.locator(".row b")).toHaveCount(0, { timeout });
   stage = "12";
   await left.locator("textarea").fill("keyboard");

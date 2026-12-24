@@ -3,6 +3,7 @@ import {
   identity,
   seal,
   unseal,
+  openMessage,
   backup,
   restore,
   forget,
@@ -223,6 +224,39 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
       })),
     );
   });
+  await t.test(
+    "encrypted replies bind both participants, dialog and message IDs",
+    async () => {
+      const nonce = randomUUID();
+      const reply = { sender: a.data.id, nonce: content.client_message_id };
+      const encrypt = async (ref) => ({
+        sender_id: b.data.id,
+        client_message_id: nonce,
+        body: await seal(bob, toAlice, nonce, "answer", ref),
+      });
+      const row = await encrypt(reply);
+      assert.ok(!row.body.includes(reply.nonce));
+      assert.deepEqual(await openMessage(alice, toBob, row), {
+        body: "answer",
+        reply,
+      });
+      assert.deepEqual(await openMessage(bob, toAlice, row), {
+        body: "answer",
+        reply,
+      });
+      assert.equal(await unseal(bob, toAlice, row), "answer");
+      await assert.rejects(
+        openMessage(alice, { ...toBob, chat: randomUUID() }, row),
+      );
+      for (const invalid of [
+        { ...reply, sender: c.data.id },
+        { ...reply, nonce: "not a uuid" },
+        { sender: b.data.id, nonce },
+      ]) {
+        await assert.rejects(openMessage(alice, toBob, await encrypt(invalid)));
+      }
+    },
+  );
   let ws;
   await t.test("05/06/08 membership, push, retry and conflict", async () => {
     await api(path, c.cookie, null, 404);

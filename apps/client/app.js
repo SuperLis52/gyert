@@ -5,7 +5,7 @@ import {
   forget,
   contact,
   seal,
-  unseal,
+  openMessage,
 } from "./vault.js";
 import { footer, showDocument } from "./legal.js";
 import { t, errorText } from "./ru.js";
@@ -240,7 +240,8 @@ function messenger(user, me) {
     again = false,
     savedScroll = 0,
     searchId = 0;
-  const drafts = new Map();
+  const drafts = new Map(),
+    replies = new Map();
   const queue = outbox(
     request,
     (sent) => {
@@ -249,7 +250,7 @@ function messenger(user, me) {
     },
     async (item) => {
       const to = await contact(me, item.chat, request);
-      return seal(me, to, item.client_message_id, item.body);
+      return seal(me, to, item.client_message_id, item.body, item.reply);
     },
   );
   async function request(path, data, opts) {
@@ -268,6 +269,7 @@ function messenger(user, me) {
     stop();
     queue.stop();
     drafts.clear();
+    replies.clear();
     window.removeEventListener("online", queue.resume);
     window.removeEventListener("beforeunload", leave);
     window.removeEventListener("popstate", back);
@@ -537,9 +539,11 @@ function messenger(user, me) {
               "span",
               row.blocked
                 ? "Заблокирован"
-                : row.last_seq
-                  ? "Сообщение"
-                  : t.noMessages,
+                : drafts.get(row.id) || replies.has(row.id)
+                  ? t.draft
+                  : row.last_seq
+                    ? "Сообщение"
+                    : t.noMessages,
             ),
           ),
           div(
@@ -682,12 +686,19 @@ function messenger(user, me) {
       },
       "secondary keycheck",
     );
+    const findInChat = icon(
+      "search",
+      () => toggleSearch(searchBar.hidden),
+      "search-chat",
+      t.findText,
+    );
     const head = div(
       "top",
       icon("back", () => history.back()),
       avatar(row.username),
       text("strong", "@" + row.username),
       security,
+      findInChat,
     );
     const problem = alert(),
       historyBox = div("history"),
@@ -704,6 +715,110 @@ function messenger(user, me) {
     );
     down.hidden = more.hidden = true;
     historyBox.append(more, messages, pendingBox);
+    const searchText = el("input", {
+      type: "search",
+      placeholder: t.findText,
+      maxLength: 256,
+      autocomplete: "off",
+    });
+    searchText.setAttribute("aria-label", t.findText);
+    const total = el("small", { role: "status" });
+    const prev = button("↑", () => match(-1), "step");
+    const next = button("↓", () => match(1), "step");
+    prev.setAttribute("aria-label", t.previous);
+    next.setAttribute("aria-label", t.next);
+    const searchBar = div(
+      "chat-search",
+      searchText,
+      total,
+      prev,
+      next,
+      icon("close", () => toggleSearch(false), "step"),
+    );
+    searchBar.hidden = true;
+    const prompt = div("reply-prompt");
+    const visible = new Map();
+    const refKey = (sender, nonce) => sender + "/" + nonce;
+    let selected;
+    function toggleSearch(open) {
+      searchBar.hidden = !open;
+      findInChat.setAttribute("aria-expanded", String(open));
+      if (open) searchText.focus();
+      else {
+        searchText.value = "";
+        input.focus();
+      }
+      match(0);
+    }
+    function match(direction) {
+      const query = searchText.value.trim().toLocaleLowerCase(t.locale);
+      const hits = query
+        ? rows.filter(
+            (m) =>
+              !m.failed && m.body.toLocaleLowerCase(t.locale).includes(query),
+          )
+        : [];
+      const index = hits.findIndex((m) => m.id === selected);
+      const target = hits.length
+        ? index === -1
+          ? hits.length - 1
+          : (index + direction + hits.length) % hits.length
+        : -1;
+      visible.get(selected)?.classList.remove("hit");
+      selected = hits[target]?.id;
+      total.textContent = query
+        ? hits.length
+          ? target + 1 + "/" + hits.length
+          : "0"
+        : "";
+      prev.disabled = next.disabled = !hits.length;
+      const node = visible.get(selected);
+      node?.classList.add("hit");
+      if (direction !== null) node?.scrollIntoView({ block: "center" });
+    }
+    searchText.oninput = () => {
+      selected = undefined;
+      messages.querySelector(".hit")?.classList.remove("hit");
+      match(0);
+    };
+    searchText.onkeydown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        toggleSearch(false);
+      }
+      if (e.key === "Enter") match(e.shiftKey ? -1 : 1);
+    };
+    function excerpt(value) {
+      return [...value.replace(/\s+/gu, " ").trim()].slice(0, 96).join("");
+    }
+    function showReply() {
+      const reply = replies.get(id);
+      prompt.hidden = !reply;
+      prompt.replaceChildren();
+      if (reply)
+        prompt.append(
+          div(
+            "reply-label",
+            text(
+              "strong",
+              t.replyTo +
+                " @" +
+                (reply.sender === user.id ? user.username : row.username),
+            ),
+            text("span", reply.preview),
+          ),
+          icon(
+            "close",
+            () => {
+              replies.delete(id);
+              showReply();
+              input.focus();
+            },
+            "step",
+            t.cancelReply,
+          ),
+        );
+    }
     const input = el("textarea", {
       placeholder: t.message,
       rows: 1,
@@ -720,7 +835,16 @@ function messenger(user, me) {
     const current = { id, pending, read, sync, problem };
     active = current;
     root.classList.add("opened");
-    panel.replaceChildren(head, historyBox, down, problem, form);
+    showReply();
+    panel.replaceChildren(
+      head,
+      searchBar,
+      historyBox,
+      down,
+      problem,
+      prompt,
+      form,
+    );
     function nearEnd() {
       return (
         historyBox.scrollHeight -
@@ -752,6 +876,8 @@ function messenger(user, me) {
     };
     function draw() {
       const nodes = [];
+      visible.clear();
+      const verified = new Map();
       let day;
       for (const msg of rows) {
         const stamp = date(msg.created_at);
@@ -761,10 +887,44 @@ function messenger(user, me) {
             text("small", day === date(Date.now()) ? t.today : day, "day"),
           );
         }
-        nodes.push(bubble(msg, user.id));
+        let quote = null;
+        if (msg.reply) {
+          const original = verified.get(
+            refKey(msg.reply.sender, msg.reply.nonce),
+          );
+          quote = original
+            ? button(
+                excerpt(original.body),
+                () => {
+                  const source = visible.get(original.id);
+                  source.scrollIntoView({ block: "center" });
+                  source.focus({ preventScroll: true });
+                },
+                "quoted",
+              )
+            : text("small", t.missingReply, "quoted");
+        }
+        const reply = msg.verified
+          ? () => {
+              replies.set(id, {
+                sender: msg.sender_id,
+                nonce: msg.client_message_id,
+                preview: excerpt(msg.body),
+              });
+              showReply();
+              input.focus();
+            }
+          : null;
+        const node = bubble(msg, user.id, reply, quote);
+        node.tabIndex = -1;
+        if (msg.verified)
+          verified.set(refKey(msg.sender_id, msg.client_message_id), msg);
+        visible.set(msg.id, node);
+        nodes.push(node);
       }
       if (!rows.length) nodes.push(text("p", t.noMessages, "day"));
       messages.replaceChildren(...nodes);
+      if (!searchBar.hidden) match(null);
       more.hidden = !rows.length || rows[0].seq === 1;
     }
     function pending() {
@@ -774,6 +934,7 @@ function messenger(user, me) {
           .map((item) =>
             div(
               "bubble mine pending",
+              item.reply ? text("small", item.reply.preview, "quoted") : null,
               text("span", item.body),
               text("small", item.busy ? t.waiting : (item.reason ?? t.failed)),
               item.busy
@@ -785,14 +946,18 @@ function messenger(user, me) {
     }
     async function decode(data) {
       for (const row of data) {
-        if (row.format === "test-text-v1") {
-          row.body = "До шифрования · " + row.body;
-          continue;
-        }
+        row.reply = undefined;
+        row.verified = false;
+        row.failed = false;
+        if (row.format === "test-text-v1") continue;
         try {
           if (!peer || row.format !== "openpgp-v1") throw Error();
-          row.body = await unseal(me, peer, row);
+          const message = await openMessage(me, peer, row);
+          row.body = message.body;
+          row.reply = message.reply;
+          row.verified = true;
         } catch {
+          row.failed = true;
           row.body = "Не удалось проверить подпись или расшифровать сообщение.";
         }
       }
@@ -885,7 +1050,9 @@ function messenger(user, me) {
       }
       problem.textContent = "";
       if (!peer || send.disabled) return;
-      queue.add(id, input.value);
+      queue.add(id, input.value, replies.get(id));
+      replies.delete(id);
+      showReply();
       drafts.delete(id);
       input.value = "";
       input.rows = 1;

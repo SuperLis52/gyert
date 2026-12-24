@@ -47,10 +47,11 @@ export function outbox(request, changed, encrypt) {
     }
   }
   return {
-    add(chat, body) {
+    add(chat, body, reply) {
       const item = {
         chat,
         body,
+        reply,
         client_message_id: crypto.randomUUID(),
         attempt: 0,
       };

@@ -78,9 +78,11 @@ export async function contact(me, chat, request) {
   if (!pinned) await store(key, fingerprint);
   return { pub, peer, chat };
 }
-export async function seal(me, to, nonce, text) {
+export async function seal(me, to, nonce, text, reply) {
+  const content = [to.chat, me.id, to.peer, nonce, text];
+  if (reply) content.push([reply.sender, reply.nonce]);
   const message = await pgp.createMessage({
-    text: JSON.stringify([to.chat, me.id, to.peer, nonce, text]),
+    text: JSON.stringify(content),
   });
   return pgp.encrypt({
     message,
@@ -89,6 +91,9 @@ export async function seal(me, to, nonce, text) {
   });
 }
 export async function unseal(me, to, row) {
+  return (await openMessage(me, to, row)).body;
+}
+export async function openMessage(me, to, row) {
   const mine = row.sender_id === me.id;
   if (!mine && row.sender_id !== to.peer) throw Error();
   const message = await pgp.readMessage({ armoredMessage: row.body });
@@ -101,7 +106,10 @@ export async function unseal(me, to, row) {
   });
   if (signatures.length !== 1) throw Error();
   await signatures[0].verified;
-  const [chat, sender, peer, nonce, body] = JSON.parse(data);
+  const payload = JSON.parse(data);
+  if (!Array.isArray(payload) || payload.length < 5 || payload.length > 6)
+    throw Error();
+  const [chat, sender, peer, nonce, body, ref] = payload;
   if (
     chat !== to.chat ||
     sender !== row.sender_id ||
@@ -111,5 +119,15 @@ export async function unseal(me, to, row) {
     [...body].length > 4000
   )
     throw Error();
-  return body;
+  if (payload.length === 5) return { body };
+  if (
+    !Array.isArray(ref) ||
+    ref.length !== 2 ||
+    (ref[0] !== me.id && ref[0] !== to.peer) ||
+    typeof ref[1] !== "string" ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ref[1]) ||
+    (ref[0] === sender && ref[1] === nonce)
+  )
+    throw Error();
+  return { body, reply: { sender: ref[0], nonce: ref[1] } };
 }
