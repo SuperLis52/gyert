@@ -20,7 +20,20 @@ let stage = "target";
 let one, two;
 const problems = [];
 function observe(page) {
-  page.on("pageerror", () => problems.push("client"));
+  page.on("pageerror", (error) => {
+    const location = error.stack?.match(
+      /(app|ui|vault|state|openpgp.min|transport)\.m?js:\d+:\d+/,
+    )?.[0];
+    problems.push("client " + stage + " " + error.name + " " + location);
+    if (ci)
+      console.log(
+        "Browser exception",
+        stage,
+        error.name,
+        location,
+        error.message.replace(/[a-zA-Z0-9_-]{16,}/g, "...").slice(0, 120),
+      );
+  });
   page.on("request", (r) => {
     if (r.method() === "POST" && r.url().endsWith("/messages")) {
       const payload = r.postDataJSON();
@@ -217,6 +230,7 @@ async function run() {
     await again.evaluate(async () => (await fetch("/api/v1/dialogs")).status),
     401,
   );
+  if (problems.length) console.log("Checks", problems.slice(0, 6));
   assert.deepEqual(problems, []);
   console.log("Browser checks passed");
 }

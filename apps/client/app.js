@@ -324,6 +324,11 @@ function messenger(user, me) {
       type: "password",
       autocomplete: "new-password",
     });
+    const deletion = field("Для удаления введите пароль аккаунта", {
+      type: "password",
+      autocomplete: "current-password",
+    });
+    deletion.node.hidden = true;
     dialog.replaceChildren(
       div(
         "top",
@@ -361,16 +366,24 @@ function messenger(user, me) {
         "secondary",
       ),
       links(),
+      deletion.node,
       button(
         "Удалить аккаунт",
         async () => {
+          if (deletion.node.hidden) {
+            deletion.node.hidden = false;
+            deletion.input.focus();
+            return;
+          }
+          if (!deletion.input.reportValidity()) return;
           if (
             !confirm(
               "Удалить аккаунт и всю переписку для обоих участников? Отменить нельзя.",
             )
           )
             return;
-          const password = prompt("Пароль аккаунта");
+          const password = deletion.input.value;
+          deletion.input.value = "";
           if (!password) return;
           try {
             await request("account/delete", { password });
