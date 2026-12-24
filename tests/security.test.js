@@ -95,3 +95,18 @@ test("13 allowlisted web assets contain no secret references or insecure transpo
   }
   await app.close();
 });
+
+test("Aiven requires a CA and strict hostname verification", async () => {
+  const { databaseOptions } = await import("../services/api/connection.js");
+  const { rootCertificates } = await import("node:tls");
+  const host = "gyert-test.aivencloud.com";
+  const url = "postgres://" + host + ":12345/defaultdb?sslmode=require";
+  assert.throws(() => databaseOptions(url, () => ""));
+  const options = databaseOptions(url, (path) => {
+    assert.equal(path, "/etc/secrets/ca.pem");
+    return rootCertificates[0];
+  });
+  assert.equal(options.ssl.servername, host);
+  assert.equal(options.ssl.rejectUnauthorized, true);
+  assert.equal(new URL(options.connectionString).search, "");
+});

@@ -1,3 +1,4 @@
+import { databaseOptions } from "./connection.js";
 import pg from "pg";
 import { createApp } from "./app.js";
 import { migrate } from "./db.js";
@@ -5,10 +6,8 @@ import { config } from "./security.js";
 
 async function start() {
   config(process.env);
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString?.match(/^postgres(ql)?:\/\//)) throw Error();
   const pool = new pg.Pool({
-    connectionString,
+    ...databaseOptions(process.env.DATABASE_URL),
     max: 8,
     connectionTimeoutMillis: 5000,
     statement_timeout: 10000,
