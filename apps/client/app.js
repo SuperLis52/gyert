@@ -735,13 +735,22 @@ function messenger(user, me) {
       next,
       icon("close", () => toggleSearch(false), "step"),
     );
-    searchBar.hidden = true;
+    const scopeInfo = text("small", "", "search-scope");
+    const findEarlier = button(
+      t.searchEarlier,
+      async () => {
+        if (await older()) match(0);
+      },
+      "secondary",
+    );
+    const scope = div("search-limits", scopeInfo, findEarlier);
+    searchBar.hidden = scope.hidden = true;
     const prompt = div("reply-prompt");
     const visible = new Map();
     const refKey = (sender, nonce) => sender + "/" + nonce;
     let selected;
     function toggleSearch(open) {
-      searchBar.hidden = !open;
+      searchBar.hidden = scope.hidden = !open;
       findInChat.setAttribute("aria-expanded", String(open));
       if (open) searchText.focus();
       else {
@@ -751,6 +760,9 @@ function messenger(user, me) {
       match(0);
     }
     function match(direction) {
+      const earlier = rows.length > 0 && rows[0].seq > 1;
+      scopeInfo.textContent = earlier ? t.loaded + " " + rows.length : t.whole;
+      findEarlier.hidden = !earlier;
       const query = searchText.value.trim().toLocaleLowerCase(t.locale);
       const hits = query
         ? rows.filter(
@@ -839,6 +851,7 @@ function messenger(user, me) {
     panel.replaceChildren(
       head,
       searchBar,
+      scope,
       historyBox,
       down,
       problem,
@@ -874,6 +887,44 @@ function messenger(user, me) {
       down.hidden = nearEnd();
       read();
     };
+    function jumpTo(original) {
+      const source = visible.get(original.id);
+      if (!source || current !== active) return;
+      source.scrollIntoView({ block: "center" });
+      source.focus({ preventScroll: true });
+    }
+    let finding = false;
+    async function locate(msg) {
+      if (finding || loading) return;
+      finding = true;
+      problem.textContent = "";
+      try {
+        // Bound decryption and network work for untrusted references.
+        for (
+          let page = 0;
+          page < 3 && active === current && rows[0]?.seq > 1;
+          page++
+        ) {
+          if (!(await older())) return;
+          const original = rows.find(
+            (item) =>
+              item.verified &&
+              item.seq < msg.seq &&
+              item.sender_id === msg.reply.sender &&
+              item.client_message_id === msg.reply.nonce,
+          );
+          if (original) {
+            jumpTo(original);
+            return;
+          }
+        }
+        if (active === current)
+          problem.textContent =
+            rows[0]?.seq > 1 ? t.keepLooking : t.missingReply;
+      } finally {
+        finding = false;
+      }
+    }
     function draw() {
       const nodes = [];
       visible.clear();
@@ -893,16 +944,14 @@ function messenger(user, me) {
             refKey(msg.reply.sender, msg.reply.nonce),
           );
           quote = original
-            ? button(
-                excerpt(original.body),
-                () => {
-                  const source = visible.get(original.id);
-                  source.scrollIntoView({ block: "center" });
-                  source.focus({ preventScroll: true });
-                },
-                "quoted",
-              )
-            : text("small", t.missingReply, "quoted");
+            ? button(excerpt(original.body), () => jumpTo(original), "quoted")
+            : rows[0].seq > 1
+              ? button(
+                  t.findOriginal,
+                  () => locate(msg),
+                  "quoted fetch-original",
+                )
+              : text("small", t.missingReply, "quoted");
         }
         const reply = msg.verified
           ? () => {
@@ -1010,20 +1059,28 @@ function messenger(user, me) {
     async function older() {
       if (loading || !rows.length) return;
       loading = true;
-      more.disabled = true;
+      findEarlier.disabled = more.disabled = true;
       try {
-        const data = await request(path + "/messages?before=" + rows[0].seq);
+        const cursor = rows[0].seq;
+        const data = await request(path + "/messages?before=" + cursor);
+        if (current !== active) return false;
+        if (!data.length || !data.some((m) => m.seq < cursor)) {
+          problem.textContent = t.missingReply;
+          return false;
+        }
         await decode(data);
+        if (current !== active) return false;
         const previous = historyBox.scrollHeight,
           top = historyBox.scrollTop;
         rows = merge(rows, data);
         draw();
         historyBox.scrollTop = top + historyBox.scrollHeight - previous;
+        return true;
       } catch (e) {
         problem.textContent = errorText(e);
       } finally {
         loading = false;
-        more.disabled = false;
+        findEarlier.disabled = more.disabled = false;
       }
     }
     input.oninput = () => {

@@ -764,3 +764,19 @@ dialog::backdrop {
 .security-form [role="status"]:empty {
   display: none;
 }
+
+.search-limits {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px 8px;
+  background: var(--paper);
+}
+.search-limits button {
+  flex: none;
+  font-size: 0.81rem;
+}
+.search-limits small {
+  font-size: 0.77rem;
+}

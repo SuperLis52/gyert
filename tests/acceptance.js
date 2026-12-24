@@ -221,7 +221,15 @@ async function run() {
       for (let n = 7; n <= 120; n++) {
         const nonce = crypto.randomUUID();
         items.push({
-          body: await seal(me, peer, nonce, "history-" + n),
+          body: await seal(
+            me,
+            peer,
+            nonce,
+            "history-" + n,
+            n === 120
+              ? { sender: me.id, nonce: items[0].client_message_id }
+              : undefined,
+          ),
           client_message_id: nonce,
           format: "openpgp-v1",
         });
@@ -254,6 +262,30 @@ async function run() {
       const current = await left.locator(".bubble").nth(40).boundingBox();
       assert.ok(Math.abs(current.y - previous.y) < 3);
     }
+    stage = "reply-pagination";
+    await left.reload();
+    await left.locator(".row").click();
+    await left.locator(".fetch-original").click();
+    await expect(left.locator(".bubble")).toHaveCount(120, { timeout });
+    await expect(left.locator(".bubble").nth(6)).toBeFocused();
+    await expect(
+      left.locator(".bubble").last().locator("button.quoted"),
+    ).toHaveText("history-7");
+    await left.reload();
+    await left.locator(".row").click();
+    await expect(left.locator(".bubble")).toHaveCount(40, { timeout });
+    await left.locator(".search-chat").click();
+    await left.locator(".chat-search input").fill("history-73");
+    await expect(left.locator(".chat-search [role=status]")).toHaveText("0");
+    await left.locator(".search-limits button").click();
+    await expect(left.locator(".hit span")).toHaveText("history-73", {
+      timeout,
+    });
+    await left.locator(".search-limits button").click();
+    await expect(left.locator(".search-scope")).toHaveText(t.whole, {
+      timeout,
+    });
+    await left.locator(".chat-search input").press("Escape");
     again = await cb.newPage();
     await observe(again);
     const connected = again.waitForEvent("websocket", { timeout });
