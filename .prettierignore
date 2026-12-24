@@ -5,3 +5,16 @@ STATUS.md
 package-lock.json
 test-results
 playwright-report
+
+/MASTER.md
+/TASKS.md
+/BLOCKERS.md
+/RESUME.md
+/ROADMAP.md
+/ARCHITECTURE.md
+/DECISIONS.md
+/DEPLOYMENT.md
+/SECURITY.md
+/TESTING.md
+/CHANGELOG.md
+/RELEASE_CHECKLIST.md

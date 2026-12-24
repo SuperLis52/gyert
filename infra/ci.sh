@@ -18,6 +18,13 @@ for i in {1..40}; do
 done
 docker exec db createdb -U postgres gyert_browser
 npm test
+# The API tests have stopped writing. Stream a custom archive directly between
+# PostgreSQL 18 tools in the ephemeral container. No dump enters CI artifacts.
+docker exec db createdb -U postgres -T template0 gyert_ci_restore
+docker exec db pg_dump -U postgres --format=custom --no-owner --no-acl gyert_ci |
+  docker exec -i db pg_restore -U postgres --dbname=gyert_ci_restore \
+    --single-transaction --exit-on-error --no-owner --no-acl
+node infra/restore.js
 docker build --tag gyert:ci .
 docker run -d --name gyert-ci --network gyert-test -e APP_ORIGIN -e INVITE_ONLY=false \
   -e SESSION_SECRET -e OWNER_SECRET -e DATABASE_URL gyert:ci
