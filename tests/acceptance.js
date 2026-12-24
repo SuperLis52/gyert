@@ -3,6 +3,7 @@ import { chromium, firefox, expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { t } from "../apps/client/ru.js";
 
 const origin = process.env.APP_ORIGIN;
@@ -294,6 +295,57 @@ async function run() {
   await left.setViewportSize({ width: 360, height: 580 });
   await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
+  stage = "pair-device";
+  const backupPass = random();
+  await left
+    .getByLabel("Отдельный пароль копии", { exact: false })
+    .fill(backupPass);
+  const downloading = left.waitForEvent("download", { timeout });
+  await left.getByRole("button", { name: "Скачать защищённую копию" }).click();
+  const file = await downloading;
+  assert.equal(file.suggestedFilename(), "gyert-key.asc");
+  const encrypted = await readFile(await file.path());
+  await file.delete();
+  const second = await one.newContext(options);
+  const paired = await second.newPage();
+  await observe(paired);
+  await paired.goto(origin);
+  const fields = paired.locator(".card form input");
+  await fields.nth(0).fill(a.username);
+  await fields.nth(1).fill(a.password);
+  await paired.locator(".card form button").click();
+  await paired.locator('input[type="file"]').setInputFiles({
+    name: "gyert-key.asc",
+    mimeType: "application/octet-stream",
+    buffer: encrypted,
+  });
+  const restore = paired.getByRole("button", { name: "Восстановить" });
+  await paired.locator('input[type="password"]').fill(random());
+  await restore.click();
+  await expect(paired.locator(".card > .error")).toContainText(
+    "Проверьте файл",
+    { timeout },
+  );
+  await expect(paired.locator(".row")).toHaveCount(0);
+  await paired.locator('input[type="password"]').fill(backupPass);
+  await restore.click();
+  await paired.locator(".row").click();
+  await expect(paired.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
+  await expect(paired.locator(".bubble span").last()).toHaveText(
+    ci ? "history-120" : "offline-2",
+  );
+  await send(paired, "second-device");
+  await expect(left.locator(".row")).toBeVisible();
+  await left.keyboard.press("Escape");
+  await left.locator(".row").click();
+  await expect(left.locator(".bubble span").last()).toHaveText(
+    "second-device",
+    { timeout },
+  );
+  await left.locator(".panel .icon").click();
+  await left.locator(".selfname").click();
+  await expect(left.locator("dialog .session")).toHaveCount(2, { timeout });
+  stage = "profile-security";
   const security = left.locator(".security-panel").last();
   await security.locator("summary").click();
   const passwords = security.locator("input");
@@ -308,12 +360,15 @@ async function run() {
   await expect(security.locator("[role=status]")).toContainText(t.changed, {
     timeout,
   });
+  await expect(paired.locator(".tabs")).toBeVisible({ timeout });
+  await second.close();
   await expect(passwords.first()).toHaveValue("");
   await expect(left.locator("dialog .session")).toHaveCount(1);
   await left.keyboard.press("Escape");
   await left.reload();
   await left.locator(".row").click();
-  await expect(left.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
+  await expect(left.locator(".bubble")).toHaveCount(ci ? 40 : 7, { timeout });
+  await expect(left.locator(".bubble span").last()).toHaveText("second-device");
   stage = "09,13";
   await again.locator(".selfname").click();
   await again.locator("dialog .secondary.danger").click();
