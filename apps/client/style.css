@@ -650,3 +650,13 @@ dialog::backdrop {
 .document > a {
   text-align: left;
 }
+.fingerprint {
+  overflow-wrap: anywhere;
+  user-select: all;
+  letter-spacing: 0.04em;
+}
+.keycheck {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.84rem;
+}

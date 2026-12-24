@@ -31,6 +31,7 @@ export function auth(
   const secured = { preHandler: authenticate };
   const owner = {
     preHandler: async (r) => {
+      check(settings.inviteOnly, 404);
       limit("owner:" + r.ip, 12);
       check(authorize(r.headers.authorization), 403);
     },
@@ -85,6 +86,26 @@ export function auth(
   }
   app.post("/api/v1/auth/register", async (r, reply) => {
     const { name, password } = credentials(r);
+    if (!settings.inviteOnly) {
+      check(r.body.acceptTerms === true);
+      limit("signup:" + r.ip, 6);
+      limit("signup-global", 60);
+      const hash = await passwordWork(() =>
+        argon.hash(password, passwordOptions),
+      );
+      return issue(r, reply, async (c) => {
+        const { rows } = await c.query(
+          "INSERT INTO users(username) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id,username",
+          [name],
+        );
+        check(rows.length, 409);
+        await c.query("INSERT INTO identities VALUES($1,$2)", [
+          rows[0].id,
+          hash,
+        ]);
+        return rows[0];
+      });
+    }
     const invite = r.body.invite;
     check(
       typeof invite === "string" &&
@@ -158,5 +179,44 @@ export function auth(
   app.post("/api/v1/auth/logout", secured, async (r, reply) =>
     revoke(r, reply, r.user.session),
   );
+  app.post("/api/v1/account/delete", secured, async (r) => {
+    const user = r.user.id;
+    const { rows } = await pool.query(
+      "SELECT password_hash FROM identities WHERE user_id=$1",
+      [user],
+    );
+    check(
+      typeof r.body?.password === "string" &&
+        rows.length &&
+        (await passwordWork(() =>
+          argon.verify(rows[0].password_hash, r.body.password),
+        )),
+      403,
+    );
+    const sessions = await transaction(pool, async (c) => {
+      await c.query("DELETE FROM identities WHERE user_id=$1", [user]);
+      await c.query("DELETE FROM public_keys WHERE user_id=$1", [user]);
+      await c.query(
+        "DELETE FROM read_cursors WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
+        [user],
+      );
+      await c.query(
+        "DELETE FROM messages WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
+        [user],
+      );
+      await c.query("DELETE FROM dialogs WHERE $1 IN(lo,hi)", [user]);
+      await c.query(
+        "UPDATE users SET username='gone'||substr(replace(id::text,'-',''),1,28) WHERE id=$1",
+        [user],
+      );
+      return (
+        await c.query("DELETE FROM sessions WHERE user_id=$1 RETURNING id", [
+          user,
+        ])
+      ).rows;
+    });
+    for (const s of sessions) events.revoke(s.id);
+    return { ok: true };
+  });
   return secured;
 }

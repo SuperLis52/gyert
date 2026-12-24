@@ -70,7 +70,7 @@ export function config(env) {
     secret?.length >= 32 &&
       owner?.length >= 32 &&
       secret !== owner &&
-      env.INVITE_ONLY === "true",
+      ["true", "false"].includes(env.INVITE_ONLY),
   );
   const digest = (kind, token) =>
     createHmac("sha256", secret)
@@ -81,7 +81,13 @@ export function config(env) {
       Buffer.from(digest("owner", value)),
       Buffer.from(digest("owner", "Bearer " + owner)),
     );
-  return { origin, host: new URL(origin).host, digest, authorize };
+  return {
+    inviteOnly: env.INVITE_ONLY === "true",
+    origin,
+    host: new URL(origin).host,
+    digest,
+    authorize,
+  };
 }
 export const random = () => randomBytes(32).toString("base64url");
 

@@ -1,19 +1,7 @@
+import { validateCipher } from "./keys.js";
 import { transaction } from "./db.js";
 import { check, uuid, username } from "./security.js";
 
-const testText = {
-  format: "test-text-v1",
-  encode(body) {
-    check(
-      typeof body === "string" &&
-        body.trim() &&
-        body.isWellFormed() &&
-        !body.includes("\0") &&
-        [...body].length <= 4000,
-    );
-    return body;
-  },
-};
 function number(value, min = 0, max = 2147483647) {
   check(
     typeof value === "string" &&
@@ -35,7 +23,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
   app.post("/api/v1/users/lookup", secured, async (r) => {
     limit("lookup" + r.user.id, 30);
     const { rows } = await pool.query(
-      "SELECT id,username FROM users WHERE username=$1 AND id<>$2",
+      "SELECT id,username FROM users WHERE username=$1 AND id<>$2 AND EXISTS(SELECT 1 FROM identities WHERE user_id=users.id)",
       [username(r.body?.username), r.user.id],
     );
     check(rows.length, 404);
@@ -48,7 +36,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
     check(peer !== r.user.id);
     const { rows } = await pool.query(
       `INSERT INTO dialogs(lo,hi) SELECT LEAST($1::uuid,id),GREATEST($1::uuid,id)
-    FROM users WHERE id=$2 ON CONFLICT (lo,hi) DO UPDATE SET lo=excluded.lo RETURNING id`,
+    FROM users WHERE id=$2 AND EXISTS(SELECT 1 FROM identities WHERE user_id=$2) ON CONFLICT (lo,hi) DO UPDATE SET lo=excluded.lo RETURNING id`,
       [r.user.id, peer],
     );
     check(rows.length, 404);
@@ -61,16 +49,48 @@ export function dialogs(app, { pool, events, limit }, secured) {
       (
         await pool.query(
           `
- SELECT d.id,u.username,d.updated_at,d.last_seq,left(last.body,90) AS preview,
+ SELECT d.id,u.username,d.updated_at,d.last_seq,u.id AS peer_id, EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id) AS blocked,
  (SELECT count(*)::int FROM messages n WHERE n.dialog_id=d.id AND n.seq>COALESCE(rc.seq,0) AND n.sender_id<>$1) AS unread
  FROM members mb JOIN dialogs d ON d.id=mb.dialog_id JOIN users u ON u.id=mb.peer_id
- LEFT JOIN messages last ON last.dialog_id=d.id AND last.seq=d.last_seq
+
  LEFT JOIN read_cursors rc ON rc.dialog_id=d.id AND rc.user_id=mb.user_id
  WHERE mb.user_id=$1 ORDER BY d.updated_at DESC,d.id`,
           [r.user.id],
         )
       ).rows,
   );
+  app.get(root + "/:id/key", secured, async (r) => {
+    const { peer } = await member(pool, uuid(r.params.id), r.user.id);
+    return {
+      peer,
+      armor:
+        (
+          await pool.query("SELECT armor FROM public_keys WHERE user_id=$1", [
+            peer,
+          ])
+        ).rows[0]?.armor ?? null,
+    };
+  });
+  app.post(root + "/:id/safety", secured, async (r) => {
+    const actor = r.user.id,
+      { peer } = await member(pool, uuid(r.params.id), actor);
+    const { block, reason } = r.body ?? {};
+    check(typeof block === "boolean");
+    if (reason) {
+      check(["spam", "abuse", "fraud"].includes(reason));
+      await pool.query(
+        "INSERT INTO reports(actor,peer,reason) VALUES ($1,$2,$3) ON CONFLICT(actor,peer) DO UPDATE SET reason=excluded.reason,created_at=now()",
+        [actor, peer, reason],
+      );
+    }
+    await pool.query(
+      block
+        ? "INSERT INTO blocks VALUES ($1,$2) ON CONFLICT DO NOTHING"
+        : "DELETE FROM blocks WHERE actor=$1 AND peer=$2",
+      [actor, peer],
+    );
+    return { ok: true };
+  });
   const path = root + "/:id/messages";
   app.get(path, secured, async (r) => {
     const id = uuid(r.params.id);
@@ -91,8 +111,8 @@ export function dialogs(app, { pool, events, limit }, secured) {
       sender = r.user.id;
     limit("send" + sender, 150);
     const nonce = uuid(r.body?.client_message_id);
-    const body = testText.encode(r.body.body);
-    check(r.body.testOnly === true);
+    const body = await validateCipher(r.body.body);
+    check(r.body.format === "openpgp-v1");
     const result = await transaction(pool, async (c) => {
       const { peer } = await member(c, id, sender, true);
       const { rows } = await c.query(
@@ -103,6 +123,15 @@ export function dialogs(app, { pool, events, limit }, secured) {
         check(rows[0].body === body, 409);
         return { message: rows[0] };
       }
+      check(
+        !(
+          await c.query(
+            "SELECT 1 FROM blocks WHERE (actor=$1 AND peer=$2) OR (actor=$2 AND peer=$1)",
+            [sender, peer],
+          )
+        ).rows.length,
+        403,
+      );
       const next = await c.query(
         "UPDATE dialogs SET last_seq=last_seq+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING last_seq",
         [id],
@@ -110,7 +139,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
       const saved = await c.query(
         `INSERT INTO messages(dialog_id,sender_id,client_message_id,seq,format,body)
     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [id, sender, nonce, next.rows[0].last_seq, testText.format, body],
+        [id, sender, nonce, next.rows[0].last_seq, "openpgp-v1", body],
       );
       return { peer, message: saved.rows[0] };
     });

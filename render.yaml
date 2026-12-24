@@ -16,7 +16,7 @@ services:
           name: gyert-alpha-db
           property: connectionString
       - key: INVITE_ONLY
-        value: "true"
+        value: "false"
       - key: SESSION_SECRET
         generateValue: true
       - key: OWNER_SECRET

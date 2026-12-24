@@ -19,7 +19,7 @@ done
 docker exec db createdb -U postgres gyert_browser
 npm test
 docker build --tag gyert:ci .
-docker run -d --name gyert-ci --network gyert-test -e APP_ORIGIN -e INVITE_ONLY=true \
+docker run -d --name gyert-ci --network gyert-test -e APP_ORIGIN -e INVITE_ONLY=false \
   -e SESSION_SECRET -e OWNER_SECRET -e DATABASE_URL gyert:ci
 docker run -d --name tls --network gyert-test -p 127.0.0.1:9443:9443 \
   -v "$PWD/infra/Caddyfile:/etc/caddy/Caddyfile:ro" \

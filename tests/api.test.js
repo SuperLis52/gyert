@@ -1,3 +1,13 @@
+import "fake-indexeddb/auto";
+import {
+  identity,
+  seal,
+  unseal,
+  backup,
+  restore,
+  forget,
+  contact,
+} from "../apps/client/vault.js";
 import { test } from "node:test";
 import { once } from "node:events";
 import assert from "node:assert/strict";
@@ -170,17 +180,54 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
     chat = "dialogs/" + x.data.id;
     path = chat + "/messages";
   });
+  const setup = (who) =>
+    identity(
+      who.data.id,
+      async (p, body) => (await api(p, who.cookie, body)).data,
+    );
+  const alice = await setup(a),
+    bob = await setup(b);
+  const toBob = { chat: chat.slice(8), peer: b.data.id, pub: bob.pub };
+  const toAlice = { chat: chat.slice(8), peer: a.data.id, pub: alice.pub };
   const message = (body) => ({
     body,
     client_message_id: randomUUID(),
-    testOnly: true,
+    format: "openpgp-v1",
   });
   const content = message("<script>alert(1)</script>\n💬");
+  const clear = content.body;
+  content.body = await seal(alice, toBob, content.client_message_id, clear);
+  const other = await seal(alice, toBob, content.client_message_id, "changed");
+  await t.test("encrypted backup, wrong key and key change", async () => {
+    const stranger = await setup(c);
+    const row = { ...content, sender_id: a.data.id };
+    await assert.rejects(unseal(stranger, toAlice, row));
+    await assert.rejects(
+      unseal(bob, toAlice, { ...row, client_message_id: randomUUID() }),
+    );
+    await assert.rejects(unseal(bob, { ...toAlice, pub: stranger.pub }, row));
+    const copy = await backup(bob, password);
+    await forget(b.data.id);
+    const request = async () => ({ armor: bob.pub.armor() });
+    await assert.rejects(restore(b.data.id, request, copy, random()));
+    await restore(b.data.id, request, copy, password);
+    assert.equal(await unseal(await setup(b), toAlice, row), clear);
+    await contact(bob, toAlice.chat, async () => ({
+      peer: a.data.id,
+      armor: alice.pub.armor(),
+    }));
+    await assert.rejects(
+      contact(bob, toAlice.chat, async () => ({
+        peer: a.data.id,
+        armor: stranger.pub.armor(),
+      })),
+    );
+  });
   let ws;
   await t.test("05/06/08 membership, push, retry and conflict", async () => {
     await api(path, c.cookie, null, 404);
     await api(path, a.cookie, null, 401, { "x-gyert-user": b.data.id });
-    await api(path, a.cookie, { ...content, testOnly: false }, 400);
+    await api(path, a.cookie, { ...content, format: "test-text-v1" }, 400);
     await api("dialogs", a.cookie, { peer_id: a.data.id }, 400);
     await api(path + "?before=10&after=1", a.cookie, null, 400);
     await api(path, c.cookie, content, 404);
@@ -198,11 +245,31 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
     ]);
     assert.equal(saved.data.sender_id, a.data.id);
     assert.equal(saved.data.body, content.body);
+    assert.ok(!saved.data.body.includes("script"));
+    assert.equal(await unseal(bob, toAlice, saved.data), clear);
+    assert.equal(await unseal(alice, toBob, saved.data), clear);
+    await api(path, a.cookie, message(clear), 400);
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT count(*)::int AS n FROM messages WHERE body LIKE '%script%'",
+        )
+      ).rows[0].n,
+      0,
+    );
+    await api(chat + "/safety", b.cookie, { block: true, reason: "spam" });
+    await api(
+      path,
+      a.cookie,
+      { ...content, client_message_id: randomUUID() },
+      403,
+    );
+    await api(chat + "/safety", b.cookie, { block: false });
     assert.equal(saved.data.id, again.data.id);
     const notice = JSON.parse((await event)[0]);
     assert.equal(notice.type, "message.created");
     assert.equal(notice.body, undefined);
-    await api(path, a.cookie, { ...content, body: "changed" }, 409);
+    await api(path, a.cookie, { ...content, body: other }, 409);
     await api(path, b.cookie, message(" "), 400);
     await api(path, b.cookie, message("a".repeat(4001)), 400);
     assert.equal(leaks.length, 0);
@@ -210,7 +277,9 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
   });
   await t.test("07/10 unread cursor and 120 consecutive messages", async () => {
     for (let i = 1; i < 120; i++) {
-      await api(path, a.cookie, message(String(i)));
+      const item = message(String(i));
+      item.body = await seal(alice, toBob, item.client_message_id, item.body);
+      await api(path, a.cookie, item);
       if (i === 2)
         assert.equal((await api("dialogs", b.cookie)).data[0].unread, 3);
     }
@@ -252,6 +321,21 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
     await register("again9", first.code, 403);
     assert.equal((await api(path + "?limit=1", a.cookie)).data[0].seq, 120);
   });
+  await t.test(
+    "open registration requires terms, deletion revokes access",
+    async () => {
+      await app.close();
+      app = await createApp(pool, { ...env, INVITE_ONLY: "false" });
+      await api("auth/register", "", { username: "public1", password }, 400);
+      const fresh = await api("auth/register", "", {
+        username: "public1",
+        password,
+        acceptTerms: true,
+      });
+      await api("account/delete", fresh.cookie, { password });
+      await api("me", fresh.cookie, null, 401);
+    },
+  );
   await t.test("DOM to SQL without opening a listening port", async (t) => {
     const { JSDOM } = await import("jsdom");
     const { setTimeout: pause } = await import("node:timers/promises");
@@ -332,7 +416,7 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
     await wait(() => get(".row b") === null);
     get(".selfname").click();
     await wait(() => get(".session"));
-    get(".danger").click();
+    get(".secondary.danger").click();
     await wait(() => get(".tabs"));
   });
 });

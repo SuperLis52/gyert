@@ -4,7 +4,7 @@ export function merge(old, added) {
   for (const msg of added) unique.set(msg.id, msg);
   return [...unique.values()].sort((a, b) => a.seq - b.seq);
 }
-export function outbox(request, changed) {
+export function outbox(request, changed, encrypt) {
   const items = new Map();
   let stopped = false;
   function remove(item) {
@@ -17,11 +17,13 @@ export function outbox(request, changed) {
     item.busy = true;
     changed();
     try {
-      const { client_message_id, body } = item;
+      const { client_message_id } = item;
+      item.cipher ??= await encrypt(item);
+      if (stopped) return;
       await request("dialogs/" + item.chat + "/messages", {
         client_message_id,
-        body,
-        testOnly: true,
+        body: item.cipher,
+        format: "openpgp-v1",
       });
       remove(item);
       if (!stopped) changed(true);
@@ -29,6 +31,16 @@ export function outbox(request, changed) {
       if (stopped) return;
       item.busy = false;
       item.status = e.status;
+      if (
+        e.message === "missing" ||
+        e.message === "changed" ||
+        e.status === 403 ||
+        e.status === 400
+      ) {
+        item.reason = "Отправка недоступна";
+        changed();
+        return;
+      }
       if (!e.status || e.status >= 500 || e.status === 429)
         item.timer = setTimeout(() => retry(item), delay(item.attempt++));
       changed();

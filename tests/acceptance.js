@@ -21,6 +21,17 @@ let one, two;
 const problems = [];
 function observe(page) {
   page.on("pageerror", () => problems.push("client"));
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/messages")) {
+      const payload = r.postDataJSON();
+      if (
+        payload.format !== "openpgp-v1" ||
+        !payload.body.startsWith("-----BEGIN PGP MESSAGE-----") ||
+        payload.body.includes("<b>safe</b>")
+      )
+        problems.push("plaintext");
+    }
+  });
   page.on("request", (req) => {
     if (new URL(req.url()).origin !== origin) problems.push("origin");
   });
@@ -29,21 +40,7 @@ function observe(page) {
       problems.push("socket");
   });
 }
-async function invite(context, index) {
-  if (!ci) return process.env["QA_INVITE_" + index];
-  const res = await context.request.post(origin + "/api/v1/owner/invites", {
-    headers: {
-      Origin: origin,
-      Authorization: "Bearer " + process.env.OWNER_SECRET,
-      "X-Gyert": "1",
-    },
-    data: {},
-    maxRedirects: 0,
-  });
-  assert.equal(res.status(), 201);
-  return (await res.json()).code;
-}
-async function register(page, profile, index) {
+async function register(page, profile) {
   observe(page);
   await page.goto(origin, { timeout: 90000 });
   await expect(page.locator(".tabs")).toBeVisible();
@@ -53,8 +50,8 @@ async function register(page, profile, index) {
   const inputs = page.locator("form input");
   await inputs.nth(0).fill(profile.username);
   await inputs.nth(1).fill(profile.password);
-  await inputs.nth(2).fill(await invite(page.context(), index));
-  await inputs.nth(3).check();
+
+  await inputs.nth(2).check();
   const opened = page.waitForEvent("websocket", { timeout });
   await page.locator("form button").click();
   await opened;
@@ -64,7 +61,7 @@ async function find(page, peer) {
   await page.locator(".search input").fill("@" + peer.username);
   await page.locator(".search input").press("Enter");
   await page.locator(".match button").click();
-  await expect(page.locator(".composer")).toBeVisible();
+  await expect(page.locator(".composer button")).toBeEnabled({ timeout });
 }
 async function send(page, value) {
   const box = page.locator("textarea");
@@ -76,7 +73,7 @@ async function send(page, value) {
 }
 async function run() {
   assert.ok(ci || /^https:\/\/gyert[a-z0-9-]*\.onrender\.com$/.test(origin));
-  if (!ci) assert.ok(process.env.QA_INVITE_A && process.env.QA_INVITE_B);
+
   one = await chromium.launch();
   two = await firefox.launch();
   const ca = await one.newContext(options),
@@ -106,6 +103,8 @@ async function run() {
     right.locator(".bubble").filter({ hasText: "reconnect" }),
   ).toHaveCount(1, { timeout });
   stage = "07";
+  await expect(right.locator(".row b")).toHaveCount(0, { timeout });
+  await right.waitForTimeout(1000);
   await right.close();
   for (let n = 0; n < 3; n++) await send(left, "offline-" + n);
   let again = await cb.newPage();
@@ -141,20 +140,33 @@ async function run() {
   await expect(left.locator("textarea")).toBeVisible();
   if (ci) {
     stage = "10";
-    await Promise.all([left.close(), again.close()]);
+    await again.close();
     const [{ id }] = await (
       await ca.request.get(origin + "/api/v1/dialogs")
     ).json();
-    for (let n = 7; n <= 120; n++) {
+    const encrypted = await left.evaluate(async (id) => {
+      const { identity, contact, seal } = await import("/vault.js");
+      const { api } = await import("/transport.js");
+      const me = await identity((await api("me")).id, api);
+      const peer = await contact(me, id, api);
+      const items = [];
+      for (let n = 7; n <= 120; n++) {
+        const nonce = crypto.randomUUID();
+        items.push({
+          body: await seal(me, peer, nonce, "history-" + n),
+          client_message_id: nonce,
+          format: "openpgp-v1",
+        });
+      }
+      return items;
+    }, id);
+    await left.close();
+    for (const data of encrypted) {
       const saved = await ca.request.post(
         origin + "/api/v1/dialogs/" + id + "/messages",
         {
           headers: { Origin: origin, "X-Gyert": "1" },
-          data: {
-            body: "history-" + n,
-            client_message_id: crypto.randomUUID(),
-            testOnly: true,
-          },
+          data,
         },
       );
       assert.equal(saved.status(), 200);
@@ -199,10 +211,10 @@ async function run() {
   await expect(left.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
   stage = "09,13";
   await again.locator(".selfname").click();
-  await again.locator("dialog .danger").click();
+  await again.locator("dialog .secondary.danger").click();
   await expect(again.locator(".tabs")).toBeVisible({ timeout });
   assert.equal(
-    (await cb.request.get(origin + "/api/v1/dialogs")).status(),
+    await again.evaluate(async () => (await fetch("/api/v1/dialogs")).status),
     401,
   );
   assert.deepEqual(problems, []);

@@ -1,3 +1,4 @@
+import { keys } from "./keys.js";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import websocket from "@fastify/websocket";
@@ -72,6 +73,7 @@ export async function createApp(pool, env) {
   });
   const secured = auth(app, deps);
   dialogs(app, deps, secured);
+  keys(app, deps, secured);
   events.attach(app, secured);
   function asset(name, mime) {
     return async (_, reply) =>
@@ -83,7 +85,14 @@ export async function createApp(pool, env) {
   }
   const page = asset("index.html", "text/html; charset=utf-8");
   app.get("/", page);
-  app.get("/owner", page);
+  app.get(
+    "/openpgp.mjs",
+    asset("../../node_modules/openpgp/dist/openpgp.min.mjs", "text/javascript"),
+  );
+  app.get(
+    "/openpgp-license",
+    asset("../../node_modules/openpgp/LICENSE", "text/plain"),
+  );
   for (const path of ["/privacy", "/terms", "/legal"]) app.get(path, page);
   app.get("/:username", async (r, reply) => {
     check(/^[a-z][a-z0-9]{4,31}$/i.test(r.params.username), 404);
@@ -92,6 +101,7 @@ export async function createApp(pool, env) {
   for (const file of [
     "app.js",
     "legal.js",
+    "vault.js",
     "state.js",
     "transport.js",
     "ru.js",

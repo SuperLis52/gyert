@@ -1,3 +1,12 @@
+import {
+  identity,
+  backup,
+  restore,
+  forget,
+  contact,
+  seal,
+  unseal,
+} from "./vault.js";
 import { footer, links, showDocument } from "./legal.js";
 import { t, errorText } from "./ru.js";
 import { api, listen } from "./transport.js";
@@ -64,12 +73,6 @@ function auth(register = false, kept = "", reason = "") {
     },
     register ? t.passHint : null,
   );
-  const invite = field(t.invite, {
-    autocomplete: "off",
-    spellcheck: false,
-    autocapitalize: "none",
-    placeholder: t.inviteHint,
-  });
   const agree = el("input", { type: "checkbox", required: true });
   const err = alert();
   err.textContent = reason;
@@ -80,7 +83,7 @@ function auth(register = false, kept = "", reason = "") {
     name.node,
     register ? text("small", t.nameHint, "hint") : null,
     pass.node,
-    register ? invite.node : null,
+
     register ? el("label", { className: "consent" }, agree, t.consent) : null,
     err,
     send,
@@ -106,18 +109,9 @@ function auth(register = false, kept = "", reason = "") {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const value = clean(name.input);
-    err.textContent =
-      name.err.textContent =
-      pass.err.textContent =
-      invite.err.textContent =
-        "";
+    err.textContent = name.err.textContent = pass.err.textContent = "";
     if (!/^[a-z][a-z0-9]{4,31}$/i.test(value)) {
       name.err.textContent = t.badName;
-      return;
-    }
-    const code = invite.input.value.trim();
-    if (register && !/^[\w-]{43}$/.test(code)) {
-      invite.err.textContent = t.errors[403];
       return;
     }
     send.disabled = true;
@@ -126,15 +120,14 @@ function auth(register = false, kept = "", reason = "") {
       const user = await api("auth/" + (register ? "register" : "login"), {
         username: value,
         password: pass.input.value,
-        ...(register ? { invite: code, testOnly: agree.checked } : {}),
+        ...(register ? { acceptTerms: agree.checked } : {}),
       });
-      pass.input.value = invite.input.value = "";
+      pass.input.value = "";
       chat(user);
     } catch (e) {
       const target =
-        { 400: name.err, 409: name.err, 401: pass.err, 403: invite.err }[
-          e.status
-        ] ?? err;
+        { 400: name.err, 409: name.err, 401: pass.err, 403: err }[e.status] ??
+        err;
       target.textContent = e.status === 400 ? t.badName : errorText(e);
     } finally {
       send.disabled = false;
@@ -142,73 +135,59 @@ function auth(register = false, kept = "", reason = "") {
     }
   };
 }
-function owner() {
-  const key = field(t.ownerKey, { type: "password", autocomplete: "off" });
-  const id = field(t.inviteId, { autocomplete: "off", required: false });
-  const result = div("codes"),
-    err = alert();
-  const issue = submit(t.issue),
-    revoke = button(t.revoke, () => act(true), "secondary");
-  const form = el("form", {}, key.node, issue, id.node, revoke, err, result);
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    act(false);
-  };
-  async function act(remove) {
-    if (!key.input.reportValidity()) return;
-    issue.disabled = revoke.disabled = true;
-    err.textContent = "";
-    try {
-      const value = id.input.value.trim();
-      const data = await api(
-        "owner/" + (remove ? "revoke" : "invites"),
-        remove ? { id: value } : {},
-        { key: key.input.value.trim() },
-      );
-      if (remove) {
-        for (const node of result.children)
-          if (node.id === value) node.remove();
-        id.input.value = "";
-        result.prepend(text("p", t.revoked));
-      } else {
-        id.input.value = data.id;
-        const code = div(
-          "code",
-          text("code", data.code),
-          copy(data.code),
-          text("small", t.inviteId + " · " + data.id),
-          text(
-            "small",
-            t.expires + new Date(data.expires_at).toLocaleString(t.locale),
-          ),
-        );
-        code.id = data.id;
-        result.prepend(code);
-      }
-    } catch (e) {
-      err.textContent =
-        e.status === 403
-          ? t.badOwner
-          : e.status === 404
-            ? t.noInvite
-            : errorText(e);
-    } finally {
-      issue.disabled = revoke.disabled = false;
-    }
+async function chat(user) {
+  const request = (path, body) => api(path, body, { user: user.id });
+  card(text("p", "Открываем ключи…"));
+  let me;
+  try {
+    me = await identity(user.id, request);
+  } catch (e) {
+    const file = el("input", { type: "file", accept: ".asc,.txt" });
+    const pass = field("Пароль резервной копии", {
+      type: "password",
+      autocomplete: "off",
+    });
+    const err = alert();
+    card(
+      text("h2", "Ключ переписки"),
+      text(
+        "p",
+        e.message === "restore"
+          ? "На этом устройстве нет ключа. В профиле на первом устройстве создайте резервную копию и выберите её здесь."
+          : "Ключ недоступен. Проверьте соединение и доступ браузера к хранилищу. Ключи не заменены.",
+      ),
+      file,
+      pass.node,
+      err,
+      button(
+        "Восстановить",
+        async () => {
+          try {
+            if (!file.files[0] || file.files[0].size > 20000) throw Error();
+            await restore(
+              user.id,
+              request,
+              await file.files[0].text(),
+              pass.input.value,
+            );
+            location.reload();
+          } catch {
+            err.textContent = "Проверьте файл, аккаунт и пароль копии.";
+          }
+        },
+        "primary",
+      ),
+      button("Повторить", () => location.reload()),
+      button(t.logout, async () => {
+        await request("auth/logout", {});
+        location.reload();
+      }),
+    );
+    return;
   }
-  card(
-    text("h1", t.owner),
-    text("p", t.ownerInfo, "subtle"),
-    form,
-    el("a", { href: "/" }, t.return),
-  );
-  window.addEventListener("pagehide", () => {
-    key.input.value = "";
-    result.replaceChildren();
-  });
+  messenger(user, me);
 }
-
-function chat(user) {
+function messenger(user, me) {
   root.className = "shell";
   const list = div("list"),
     network = el("small", { role: "status" }),
@@ -262,10 +241,17 @@ function chat(user) {
     savedScroll = 0,
     searchId = 0;
   const drafts = new Map();
-  const queue = outbox(request, (sent) => {
-    active?.pending();
-    if (sent) refresh();
-  });
+  const queue = outbox(
+    request,
+    (sent) => {
+      active?.pending();
+      if (sent) refresh();
+    },
+    async (item) => {
+      const to = await contact(me, item.chat, request);
+      return seal(me, to, item.client_message_id, item.body);
+    },
+  );
   async function request(path, data, opts) {
     if (closed) throw Error();
     try {
@@ -334,6 +320,10 @@ function chat(user) {
         problem.textContent = errorText(e);
       }
     }
+    const pass = field("Отдельный пароль копии · от 16 символов", {
+      type: "password",
+      autocomplete: "new-password",
+    });
     dialog.replaceChildren(
       div(
         "top",
@@ -345,7 +335,54 @@ function chat(user) {
       copy(location.origin + "/" + user.username, t.copyLink),
       text("h3", t.sessions),
       sessions,
+      text("h3", "Ключ переписки"),
+      text(
+        "small",
+        "Сохраните копию перед сменой устройства. При очистке данных браузера без копии доступ к переписке будет потерян.",
+      ),
+      text("code", me.pub.getFingerprint(), "fingerprint"),
+      pass.node,
+      button(
+        "Скачать защищённую копию",
+        async () => {
+          try {
+            const data = await backup(me, pass.input.value);
+            pass.input.value = "";
+            const href = URL.createObjectURL(
+              new Blob([data], { type: "application/octet-stream" }),
+            );
+            el("a", { href, download: "gyert-key.asc" }).click();
+            setTimeout(() => URL.revokeObjectURL(href), 30000);
+          } catch {
+            problem.textContent =
+              "Используйте отдельный пароль от 16 символов.";
+          }
+        },
+        "secondary",
+      ),
       links(),
+      button(
+        "Удалить аккаунт",
+        async () => {
+          if (
+            !confirm(
+              "Удалить аккаунт и всю переписку для обоих участников? Отменить нельзя.",
+            )
+          )
+            return;
+          const password = prompt("Пароль аккаунта");
+          if (!password) return;
+          try {
+            await request("account/delete", { password });
+            await forget(user.id);
+            exit();
+          } catch {
+            problem.textContent =
+              "Не удалось удалить аккаунт. Проверьте пароль.";
+          }
+        },
+        "danger",
+      ),
       problem,
       button(
         t.logout,
@@ -394,7 +431,14 @@ function chat(user) {
           div(
             "summary",
             text("strong", "@" + row.username),
-            text("span", row.preview ?? t.noMessages),
+            text(
+              "span",
+              row.blocked
+                ? "Заблокирован"
+                : row.last_seq
+                  ? "Сообщение"
+                  : t.noMessages,
+            ),
           ),
           div(
             "meta",
@@ -478,11 +522,70 @@ function chat(user) {
     }
     const id = row.id,
       path = "dialogs/" + id;
+    let peer;
+    const security = button(
+      "Ключи",
+      async () => {
+        const info = alert();
+        const block = chats.find((c) => c.id === id)?.blocked;
+        async function safety(reason) {
+          try {
+            await request(path + "/safety", {
+              block: reason ? true : !block,
+              reason,
+            });
+            dialog.close();
+            refresh();
+          } catch {
+            info.textContent = t.network;
+          }
+        }
+        dialog.replaceChildren(
+          div(
+            "top",
+            text("h2", "Защита чата"),
+            icon("close", () => dialog.close()),
+          ),
+          text(
+            "p",
+            "Сравните оба отпечатка с собеседником при встрече или по другому доверенному каналу.",
+          ),
+          text("strong", "@" + user.username),
+          text("code", me.pub.getFingerprint(), "fingerprint"),
+          text("strong", "@" + row.username),
+          text(
+            "code",
+            peer?.pub.getFingerprint() ?? "Ключ не подтверждён",
+            "fingerprint",
+          ),
+          button(
+            block ? "Разблокировать" : "Заблокировать",
+            () => safety(),
+            "secondary",
+          ),
+          text(
+            "small",
+            "Жалоба блокирует пользователя. Передаётся только причина и идентификаторы участников.",
+          ),
+          ...[
+            ["spam", "Спам"],
+            ["fraud", "Мошенничество"],
+            ["abuse", "Травля"],
+          ].map(([reason, label]) =>
+            button("Пожаловаться · " + label, () => safety(reason), "danger"),
+          ),
+          info,
+        );
+        dialog.showModal();
+      },
+      "secondary keycheck",
+    );
     const head = div(
       "top",
       icon("back", () => history.back()),
       avatar(row.username),
       text("strong", "@" + row.username),
+      security,
     );
     const problem = alert(),
       historyBox = div("history"),
@@ -570,7 +673,7 @@ function chat(user) {
             div(
               "bubble mine pending",
               text("span", item.body),
-              text("small", item.busy ? t.waiting : t.failed),
+              text("small", item.busy ? t.waiting : (item.reason ?? t.failed)),
               item.busy
                 ? null
                 : button(t.retry, () => queue.retry(item), "secondary"),
@@ -578,9 +681,41 @@ function chat(user) {
           ),
       );
     }
+    async function decode(data) {
+      for (const row of data) {
+        if (row.format === "test-text-v1") {
+          row.body = "До шифрования · " + row.body;
+          continue;
+        }
+        try {
+          if (!peer || row.format !== "openpgp-v1") throw Error();
+          row.body = await unseal(me, peer, row);
+        } catch {
+          row.body = "Не удалось проверить подпись или расшифровать сообщение.";
+        }
+      }
+    }
+    send.disabled = true;
     async function sync(last) {
       if (active !== current) return;
       problem.textContent = "";
+      try {
+        peer = await contact(me, id, request);
+        send.disabled = false;
+      } catch (e) {
+        if (
+          e.status ||
+          !e.message ||
+          !["missing", "changed"].includes(e.message)
+        )
+          throw e;
+        peer = null;
+        send.disabled = true;
+        problem.textContent =
+          e.message === "changed"
+            ? "Ключ собеседника изменился. Отправка остановлена."
+            : "Собеседнику нужно открыть Gyert для создания ключа.";
+      }
       if (loaded && last === rows.at(-1)?.seq) {
         read();
         return;
@@ -590,6 +725,8 @@ function chat(user) {
         const data = await request(
           path + "/messages" + (cursor ? "?after=" + cursor : ""),
         );
+        if (current !== active) return;
+        await decode(data);
         if (current !== active) return;
         const follow = !loaded || nearEnd();
         queue.confirm(data, user.id);
@@ -609,6 +746,7 @@ function chat(user) {
       more.disabled = true;
       try {
         const data = await request(path + "/messages?before=" + rows[0].seq);
+        await decode(data);
         const previous = historyBox.scrollHeight,
           top = historyBox.scrollTop;
         rows = merge(rows, data);
@@ -644,6 +782,7 @@ function chat(user) {
         return;
       }
       problem.textContent = "";
+      if (!peer || send.disabled) return;
       queue.add(id, input.value);
       drafts.delete(id);
       input.value = "";
@@ -675,7 +814,7 @@ function chat(user) {
 }
 async function boot() {
   if (showDocument(root)) return;
-  if (location.pathname === "/owner") return owner();
+
   try {
     chat(await api("me"));
   } catch (e) {

@@ -15,6 +15,7 @@ test("06 lost acknowledgement preserves the retry identifier and text", async ()
       if (sent.length === 1) throw Error();
     },
     () => {},
+    async () => "ciphertext",
   );
   box.add("room", "one\ntwo");
   await tick();
@@ -61,8 +62,7 @@ test("01/12 registration warnings, validation and theme in an isolated DOM", asy
   const inputs = document.querySelectorAll("input");
   inputs[0].value = "bad_1";
   inputs[1].value = crypto.randomUUID();
-  inputs[2].value = "invalid";
-  inputs[3].checked = true;
+  inputs[2].checked = true;
   document.querySelector("form").requestSubmit();
   assert.equal(inputs[0].value, "bad_1");
   assert.ok(document.body.textContent.includes(t.badName));

@@ -47,7 +47,7 @@ export async function migrate(pool) {
 }
 export async function ready(pool) {
   const { rows } = await pool.query(
-    "SELECT version FROM gyert_schema WHERE version='001_alpha.sql' AND to_regclass('messages') IS NOT NULL AND to_regclass('sessions') IS NOT NULL",
+    "SELECT version FROM gyert_schema WHERE version='002_private.sql' AND to_regclass('messages') IS NOT NULL AND to_regclass('sessions') IS NOT NULL",
   );
   return rows.length === 1;
 }

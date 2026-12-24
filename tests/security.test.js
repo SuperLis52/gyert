@@ -36,7 +36,7 @@ test("fail closed and separate token purposes", () => {
   assert.equal(authorize(""), false);
   assert.notEqual(digest("invite", "a"), digest("session", "a"));
   for (const patch of [
-    { INVITE_ONLY: "false" },
+    { INVITE_ONLY: "unknown" },
     { APP_ORIGIN: "http://test.invalid" },
     { OWNER_SECRET: env.SESSION_SECRET },
   ])
@@ -60,7 +60,7 @@ test("13 allowlisted web assets contain no secret references or insecure transpo
   );
   for (const url of [
     "/",
-    "/owner",
+    "/vault.js",
     "/alpha1",
     "/style.css",
     "/app.js",
