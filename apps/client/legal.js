@@ -52,18 +52,22 @@ const documents = [
     ],
   ],
   [
-    "/legal",
-    "Legal",
-    "Правовая информация",
+    "/about",
+    "About Us",
+    "О Gyert",
     [
+      [
+        "Gyert Etc.",
+        "Gyert Etc. — бренд, объединяющий Gyert, GyertAI и GyertStation. Основатель — Elisei Zamotaev. Gyert — мессенджер для личных диалогов. Сейчас доступна веб-версия.",
+      ],
       [
         "OpenPGP.js 6.3.3",
         "Используется без изменений по лицензии LGPL-3.0-or-later. Текст лицензии доступен по адресу /openpgp-license, исходный код — github.com/openpgpjs/openpgpjs/tree/v6.3.3.",
       ],
-      ["Оператор Gyert Messenger", "Shanghai BaZa Trading Co., Ltd."],
+
       [
         "Права на материалы",
-        "Обозначение Gyert Etc. используется для линейки продуктов Gyert. Права на сторонние компоненты принадлежат их правообладателям. Отправка сообщения не передаёт оператору авторские права на него.",
+        "Обозначение Gyert Etc. используется для линейки продуктов Gyert. Права на оригинальные разработки и сторонние компоненты сохраняются за их законными правообладателями. Отправка сообщения не передаёт оператору авторские права на него.",
       ],
       [
         "Область действия",
@@ -76,9 +80,10 @@ export function links() {
   return el(
     "nav",
     { className: "policies" },
-    ...documents.map(([href, label]) =>
+    ...documents.flatMap(([href, label], i) => [
+      i ? text("span", "·") : null,
       el("a", { href, target: "_blank", rel: "noopener" }, label),
-    ),
+    ]),
   );
 }
 export function footer() {
@@ -86,14 +91,18 @@ export function footer() {
     "footer",
     { className: "identity" },
     text("strong", "Gyert Etc."),
-    text("span", "GyertAI · Gyert Messenger · Gyert ID"),
+
     links(),
-    text("span", "© 2026 Gyert Etc. All rights reserved."),
-    text("span", "Operated by Shanghai BaZa Trading Co., Ltd."),
+    text(
+      "span",
+      `© ${new Date().getFullYear()} Gyert Etc. All rights reserved.`,
+    ),
+    text("span", "Founded by Elisei Zamotaev."),
   );
 }
 export function showDocument(root) {
-  const doc = documents.find(([path]) => location.pathname === path);
+  const route = location.pathname === "/legal" ? "/about" : location.pathname;
+  const doc = documents.find(([path]) => route === path);
   if (!doc) return false;
   document.title = doc[1] + " · Gyert";
   root.className = "auth";
@@ -103,6 +112,12 @@ export function showDocument(root) {
       { className: "card document" },
       el("a", { href: "/" }, "Gyert Messenger"),
       text("h1", doc[2]),
+      route !== "/about"
+        ? text(
+            "small",
+            "Проект документа. Условия и сведения об операторе ещё не утверждены.",
+          )
+        : null,
       ...doc[3].flatMap(([heading, body]) => [
         text("h2", heading),
         text("p", body),

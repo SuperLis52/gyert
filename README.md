@@ -2,7 +2,7 @@
 
 Gyert Messenger для обмена тестовыми сообщениями со сквозным шифрованием новых личных сообщений. Пользователь открывает свой сеанс, ищет точное @имя и начинает личный диалог. Участники видят историю, время отправки и число непрочитанных сообщений. Отметка «Принято сервером» означает успешную запись в PostgreSQL.
 
-[Privacy Policy](https://gyert.onrender.com/privacy) · [Terms of Service](https://gyert.onrender.com/terms) · [Legal](https://gyert.onrender.com/legal)
+[Privacy Policy](https://gyert.onrender.com/privacy) · [Terms of Service](https://gyert.onrender.com/terms) · [About Us](https://gyert.onrender.com/about)
 
 ## Первый вход
 
@@ -23,4 +23,4 @@ Gyert Messenger для обмена тестовыми сообщениями с
 
 © 2026 Gyert Etc. All rights reserved.
 
-Operated by Shanghai BaZa Trading Co., Ltd.
+Founded by Elisei Zamotaev.

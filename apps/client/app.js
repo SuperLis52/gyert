@@ -7,7 +7,7 @@ import {
   seal,
   unseal,
 } from "./vault.js";
-import { footer, links, showDocument } from "./legal.js";
+import { footer, showDocument } from "./legal.js";
 import { t, errorText } from "./ru.js";
 import { api, listen } from "./transport.js";
 import { outbox, merge } from "./state.js";
@@ -365,7 +365,7 @@ function messenger(user, me) {
         },
         "secondary",
       ),
-      links(),
+      footer(),
       deletion.node,
       button(
         "Удалить аккаунт",

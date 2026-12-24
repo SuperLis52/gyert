@@ -71,9 +71,9 @@ test("01/12 registration warnings, validation and theme in an isolated DOM", asy
   assert.deepEqual(Object.keys(dom.window.localStorage), ["theme"]);
   dom.window.close();
 });
-test("legal pages and footer identify the operator", async () => {
+test("legal pages and footer show the approved founding credit", async () => {
   const { footer, showDocument } = await import("../apps/client/legal.js");
-  for (const path of ["/privacy", "/terms", "/legal"]) {
+  for (const path of ["/privacy", "/terms", "/legal", "/about"]) {
     const dom = new JSDOM("<main></main>", {
       url: "https://alpha.invalid" + path,
     });
@@ -81,12 +81,19 @@ test("legal pages and footer identify the operator", async () => {
     const document = dom.window.document;
     globalThis.location = dom.window.location;
     assert.ok(showDocument(document.querySelector("main")));
-    assert.match(
-      footer().textContent,
-      /Operated by Shanghai BaZa Trading Co\., Ltd\./,
-    );
-    if (path != "/legal")
+    assert.match(footer().textContent, /Founded by Elisei Zamotaev\./);
+    if (path != "/legal" && path != "/about")
       assert.match(document.querySelector("article").textContent, /шифрован/);
+    const node = footer();
+    assert.ok(
+      node.textContent.includes(
+        "© " + new Date().getFullYear() + " Gyert Etc. All rights reserved.",
+      ),
+    );
+    assert.deepEqual(
+      [...node.querySelectorAll("a")].map((a) => a.pathname),
+      ["/privacy", "/terms", "/about"],
+    );
     dom.window.close();
   }
 });

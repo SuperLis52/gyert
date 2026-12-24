@@ -625,7 +625,8 @@ dialog::backdrop {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0 15px;
+  gap: 0 7px;
+  align-items: center;
   font-size: 0.85rem;
 }
 .policies a {
