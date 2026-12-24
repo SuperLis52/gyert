@@ -22,6 +22,7 @@ export const delay = (attempt) =>
   Math.min(30000, 1000 * 2 ** Math.min(5, attempt)) *
   (0.8 + Math.random() * 0.4);
 export function listen(refresh, status, expired) {
+  const socketURL = "wss://" + location.host + "/api/v1/ws";
   let ws,
     attempt = 0,
     timer,
@@ -31,7 +32,7 @@ export function listen(refresh, status, expired) {
     window.clearTimeout(timer);
     if (ws && ws.readyState < 2) return;
     status(navigator.onLine ? "connecting" : "offline");
-    ws = new WebSocket("wss://" + location.host + "/api/v1/ws");
+    ws = new WebSocket(socketURL);
     ws.onopen = () => {
       attempt = 0;
       status("");

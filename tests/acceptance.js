@@ -19,7 +19,20 @@ const [a, b] = [user(), user()];
 let stage = "target";
 let one, two;
 const problems = [];
-function observe(page) {
+async function observe(page) {
+  // Check URL at construction too, including sockets interrupted before handshake.
+  await page.addInitScript(
+    (expected) => {
+      globalThis.WebSocket = new Proxy(globalThis.WebSocket, {
+        construct(target, args) {
+          if (String(args[0]) !== expected)
+            throw Error("Unexpected WebSocket destination");
+          return Reflect.construct(target, args);
+        },
+      });
+    },
+    origin.replace("https:", "wss:") + "/api/v1/ws",
+  );
   page.on("pageerror", (error) => {
     const location = error.stack?.match(
       /(app|ui|vault|state|openpgp.min|transport)\.m?js:\d+:\d+/,
@@ -49,12 +62,24 @@ function observe(page) {
     if (new URL(req.url()).origin !== origin) problems.push("origin");
   });
   page.on("websocket", (ws) => {
-    if (ws.url() !== origin.replace("https:", "wss:") + "/api/v1/ws")
-      problems.push("socket");
+    const expected = origin.replace("https:", "wss:") + "/api/v1/ws";
+    if (ws.url() !== expected) {
+      const url = new URL(ws.url(), origin);
+      if (ci)
+        console.log(
+          "socket mismatch",
+          stage,
+          url.protocol,
+          url.hostname,
+          url.port,
+          url.pathname.slice(0, 40),
+        );
+      if (ws.url() !== origin + "/api/v1/ws") problems.push("socket");
+    }
   });
 }
 async function register(page, profile) {
-  observe(page);
+  await observe(page);
   await page.goto(origin, { timeout: 90000 });
   await expect(page.locator(".tabs")).toBeVisible();
   await expect(page.locator(".bubble")).toHaveCount(0);
@@ -67,7 +92,11 @@ async function register(page, profile) {
   await inputs.nth(2).check();
   const opened = page.waitForEvent("websocket", { timeout });
   await page.locator("form button").click();
-  await opened;
+  const socket = await opened;
+  assert.ok(
+    socket.url() === origin.replace("https:", "wss:") + "/api/v1/ws" ||
+      socket.url() === origin + "/api/v1/ws",
+  );
   await expect(page.locator("aside h1")).toHaveText(t.chats, { timeout });
 }
 async function find(page, peer) {
@@ -121,7 +150,7 @@ async function run() {
   await right.close();
   for (let n = 0; n < 3; n++) await send(left, "offline-" + n);
   let again = await cb.newPage();
-  observe(again);
+  await observe(again);
   await again.goto(origin);
   await expect(again.locator(".row b")).toHaveText("3", { timeout });
   await again.locator(".row").click();
@@ -185,7 +214,7 @@ async function run() {
       assert.equal(saved.status(), 200);
     }
     left = await ca.newPage();
-    observe(left);
+    await observe(left);
     await left.goto(origin);
     await left.locator(".row").click();
     await expect(left.locator(".bubble")).toHaveCount(40);
@@ -200,7 +229,7 @@ async function run() {
       assert.ok(Math.abs(current.y - previous.y) < 3);
     }
     again = await cb.newPage();
-    observe(again);
+    await observe(again);
     await again.goto(origin);
   }
   stage = "11";
