@@ -110,3 +110,17 @@ test("Aiven requires a CA and strict hostname verification", async () => {
   assert.equal(options.ssl.rejectUnauthorized, true);
   assert.equal(new URL(options.connectionString).search, "");
 });
+
+test("existing service must not migrate the legacy database", async () => {
+  const { serviceDatabase } = await import("../services/api/connection.js");
+  const env = {
+    RENDER_EXTERNAL_HOSTNAME: "gyert.onrender.com",
+    DATABASE_URL: "postgres://legacy.invalid/db",
+  };
+  assert.throws(() => serviceDatabase(env));
+  const dedicated = "postgres://alpha.invalid/db";
+  assert.equal(
+    serviceDatabase({ ...env, GYERT_DATABASE_URL: dedicated }).connectionString,
+    dedicated,
+  );
+});
