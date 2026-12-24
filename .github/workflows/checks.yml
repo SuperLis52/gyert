@@ -30,3 +30,12 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox
       - name: Test PostgreSQL, Docker, HTTPS and WSS
         run: bash infra/ci.sh
+      - name: Verify the existing Render Python build and entry point
+        run: |
+          cd server
+          python -m venv "$RUNNER_TEMP/adapter"
+          source "$RUNNER_TEMP/adapter/bin/activate"
+          pip install -r requirements.txt
+          test -f ../node_modules/fastify/package.json
+          test ! -d ../node_modules/prettier
+          python -m py_compile wsgi.py

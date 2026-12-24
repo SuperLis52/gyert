@@ -50,4 +50,8 @@ pg_restore --dbname=service=gyert_restore --single-transaction --exit-on-error -
 
 ## Существующий сервис и Aiven
 
-Для существующего сервиса с выделенной базой Aiven не применять Blueprint с дополнительной базой Render. В Render Environment добавить Service URI как GYERT_DATABASE_URL и сертификат проекта Aiven как Secret File с именем ca.pem. Использовать стандартный адрес PostgreSQL с окончанием .aivencloud.com и базой defaultdb. Драйвер проверяет сертификат и имя сервера. Отсутствие сертификата останавливает запуск. При ротации сертификата заменить файл до следующего выпуска. Сохранять настройки без деплоя до проверки конфигурации сервиса.
+Для существующего сервиса с выделенной базой Aiven не применять Blueprint с дополнительной базой Render. В Render Environment добавить Service URI как GYERT_DATABASE_URL и сертификат проекта Aiven в GYERT_CA_PEM (PEM с переносами строк) или как Secret File с именем ca.pem. Использовать стандартный адрес PostgreSQL с окончанием .aivencloud.com и базой defaultdb. Драйвер проверяет сертификат и имя сервера. Отсутствие сертификата останавливает запуск. При ротации сертификата обновить сертификат до следующего выпуска. Сохранять настройки без деплоя до проверки конфигурации сервиса.
+
+### Совместимость с командами Python на Render
+
+Для старой конфигурации с корнем репозитория и командами `cd server && pip install -r requirements.txt` и `cd server && python wsgi.py` папка server содержит адаптер. При сборке pip запускает npm ci по lock-файлу. При запуске Python заменяется процессом Node. Нужны node и npm в PATH, NODE_VERSION соответствует .node-version. Для нового Docker-сервиса адаптер не используется.

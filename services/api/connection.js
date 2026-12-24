@@ -25,5 +25,8 @@ export function serviceDatabase(env) {
   ) {
     if (!dedicated) throw Error("Missing isolated Gyert database");
   }
-  return databaseOptions(dedicated ?? env.DATABASE_URL);
+  return databaseOptions(
+    dedicated ?? env.DATABASE_URL,
+    env.GYERT_CA_PEM ? () => env.GYERT_CA_PEM : readFileSync,
+  );
 }

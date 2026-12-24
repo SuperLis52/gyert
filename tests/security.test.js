@@ -124,3 +124,16 @@ test("existing service must not migrate the legacy database", async () => {
     dedicated,
   );
 });
+
+test("Render accepts a multiline CA without an external secret file", async () => {
+  const { serviceDatabase } = await import("../services/api/connection.js");
+  const { rootCertificates } = await import("node:tls");
+  const env = {
+    GYERT_DATABASE_URL: "postgres://unit.aivencloud.com/db?sslmode=require",
+    GYERT_CA_PEM: rootCertificates[0],
+  };
+  const config = serviceDatabase(env);
+  assert.equal(config.ssl.ca, env.GYERT_CA_PEM);
+  assert.equal(config.ssl.rejectUnauthorized, true);
+  assert.throws(() => serviceDatabase({ ...env, GYERT_CA_PEM: "invalid" }));
+});
