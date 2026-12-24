@@ -27,6 +27,20 @@ export function listen(refresh, status, expired) {
     attempt = 0,
     timer,
     stopped = false;
+  async function reconnect() {
+    if (stopped) return;
+    try {
+      const ready = await fetch("/readyz", {
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!ready.ok || !(await ready.json()).ok) throw Error();
+      connect();
+    } catch {
+      if (!stopped) timer = window.setTimeout(reconnect, delay(attempt++));
+    }
+  }
   function connect() {
     if (stopped) return;
     window.clearTimeout(timer);
@@ -47,7 +61,7 @@ export function listen(refresh, status, expired) {
       if (stopped) return;
       if (code === 4001) return expired();
       status(navigator.onLine ? "reconnect" : "offline");
-      timer = window.setTimeout(connect, delay(attempt++));
+      timer = window.setTimeout(reconnect, delay(attempt++));
     };
   }
   function resume() {

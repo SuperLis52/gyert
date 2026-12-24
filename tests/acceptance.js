@@ -74,7 +74,7 @@ async function observe(page) {
           url.port,
           url.pathname.slice(0, 40),
         );
-      if (ws.url() !== origin + "/api/v1/ws") problems.push("socket");
+      problems.push("socket");
     }
   });
 }
@@ -93,10 +93,7 @@ async function register(page, profile) {
   const opened = page.waitForEvent("websocket", { timeout });
   await page.locator("form button").click();
   const socket = await opened;
-  assert.ok(
-    socket.url() === origin.replace("https:", "wss:") + "/api/v1/ws" ||
-      socket.url() === origin + "/api/v1/ws",
-  );
+  assert.ok(socket.url() === origin.replace("https:", "wss:") + "/api/v1/ws");
   await expect(page.locator("aside h1")).toHaveText(t.chats, { timeout });
 }
 async function find(page, peer) {
