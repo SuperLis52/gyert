@@ -227,7 +227,13 @@ async function run() {
     }
     again = await cb.newPage();
     await observe(again);
+    const connected = again.waitForEvent("websocket", { timeout });
     await again.goto(origin);
+    await connected;
+    await expect(again.locator(".row")).toBeVisible();
+    await expect(again.locator("aside [role=status]")).toHaveText("", {
+      timeout,
+    });
   }
   stage = "11";
   if (ci) {
@@ -244,6 +250,12 @@ async function run() {
         { timeout: 30000 },
       )
       .toBe(200);
+    await expect(again.locator("aside [role=status]")).toHaveText("", {
+      timeout,
+    });
+    await expect(left.locator("aside [role=status]")).toHaveText("", {
+      timeout,
+    });
   }
   await left.reload();
   await left.locator(".row").click();
