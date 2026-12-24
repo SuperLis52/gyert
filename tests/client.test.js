@@ -78,6 +78,7 @@ test("legal pages and footer identify the operator", async () => {
       url: "https://alpha.invalid" + path,
     });
     globalThis.document = dom.window.document;
+    const document = dom.window.document;
     globalThis.location = dom.window.location;
     assert.ok(showDocument(document.querySelector("main")));
     assert.match(
