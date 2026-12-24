@@ -7,6 +7,10 @@ const documents = [
     "Политика конфиденциальности",
     [
       [
+        "О бренде",
+        "Gyert Etc. — незарегистрированный бренд. Ellis A. G. Zamotti — неофициальное имя владельца бренда. Его настоящее имя — Елисей Замотаев.",
+      ],
+      [
         "Что хранит Gyert Messenger",
         "Для работы сервиса нужны имя пользователя, внутренний идентификатор, хеш пароля, открытый ключ и сведения о сеансах. Для синхронизации диалогов хранятся состав участников, зашифрованные сообщения, время отправки и отметки прочтения.",
       ],
@@ -58,7 +62,7 @@ const documents = [
     [
       [
         "Gyert Etc.",
-        "Gyert Etc. — бренд, объединяющий Gyert, GyertAI и GyertStation. Основатель — Elisei Zamotaev. Gyert — мессенджер для личных диалогов. Сейчас доступна веб-версия.",
+        "Gyert Etc. — бренд, объединяющий Gyert, GyertAI и GyertStation. Основатель — Ellis A. G. Zamotti. Gyert — мессенджер для личных диалогов. Сейчас доступна веб-версия.",
       ],
       [
         "OpenPGP.js 6.3.3",
@@ -97,7 +101,7 @@ export function footer() {
       "span",
       `© ${new Date().getFullYear()} Gyert Etc. All rights reserved.`,
     ),
-    text("span", "Founded by Elisei Zamotaev."),
+    text("span", "Brand owner · Ellis A. G. Zamotti"),
   );
 }
 export function showDocument(root) {

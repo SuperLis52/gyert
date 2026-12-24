@@ -419,4 +419,136 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
     get(".secondary.danger").click();
     await wait(() => get(".tabs"));
   });
+  const change = "account/password",
+    revokeOthers = "sessions/revoke-others";
+  await t.test(
+    "password confirmation, session continuity and WebSocket revocation",
+    async (t) => {
+      const username = "rotate1",
+        newPassword = random();
+      const { cookie } = await api("auth/register", "", {
+        username,
+        password,
+        acceptTerms: true,
+      });
+      const keep = await socket(cookie);
+      t.after(() => keep.terminate());
+      const current = (await api("sessions", cookie)).data;
+      const first = await api("auth/login", "", { username, password });
+      const second = await api("auth/login", "", { username, password });
+      async function revoked(other, path, body, count) {
+        const ws = await socket(other);
+        t.after(() => ws.terminate());
+        const message = once(ws, "message"),
+          closed = once(ws, "close");
+        const result = await api(path, cookie, body);
+        assert.deepEqual(result.data, { revoked: count });
+        assert.equal(result.cookie, undefined);
+        assert.deepEqual(JSON.parse((await message)[0]), {
+          type: "session.revoked",
+        });
+        assert.equal((await closed)[0], 4001);
+        await api("me", other, null, 401);
+        await assert.rejects(socket(other), /401/);
+        assert.deepEqual((await api("sessions", cookie)).data, current);
+        assert.equal(keep.readyState, 1);
+        await api("me", a.cookie);
+      }
+      await api(change, "", { password, newPassword }, 401);
+      await api(change, cookie, { password: random(), newPassword }, 403);
+      await api(change, cookie, { password, newPassword: "short" }, 400);
+      await api(change, cookie, { password, newPassword: password }, 400);
+      await api("me", second.cookie);
+      await revoked(first.cookie, change, { password, newPassword }, 2);
+      await api("me", second.cookie, null, 401);
+      await api("auth/login", "", { username, password }, 401);
+      const other = await api("auth/login", "", {
+        username,
+        password: newPassword,
+      });
+      await api(revokeOthers, cookie, { password }, 403);
+      await revoked(other.cookie, revokeOthers, { password: newPassword }, 1);
+      assert.deepEqual(
+        (await api(revokeOthers, cookie, { password: newPassword })).data,
+        { revoked: 0 },
+      );
+      await api(revokeOthers, cookie, {}, 403);
+      await api(
+        change,
+        cookie,
+        { password: newPassword, newPassword: password },
+        429,
+      );
+    },
+  );
+  await t.test(
+    "stale login, password change and deletion cannot commit",
+    async () => {
+      const username = "racing1";
+      let active = password;
+      const { cookie } = await api("auth/register", "", {
+        username,
+        password,
+        acceptTerms: true,
+      });
+      // Pause after password verification but before BEGIN, without reserving
+      // a connection. Works with both the serialized test DB and PostgreSQL.
+      async function race(path, session, payload, status, concurrent) {
+        const reached = Promise.withResolvers(),
+          resume = Promise.withResolvers();
+        const paused = await createApp(
+          {
+            query: (...args) => pool.query(...args),
+            async connect() {
+              reached.resolve();
+              await resume.promise;
+              return pool.connect();
+            },
+          },
+          env,
+        );
+        const request = paused
+          .inject({
+            url: "/api/v1/" + path,
+            method: "POST",
+            headers: { ...base, cookie: session },
+            payload,
+          })
+          .then((response) => response);
+        try {
+          await Promise.race([
+            reached.promise,
+            request.then(() => assert.fail("Transaction not reached")),
+          ]);
+          await concurrent();
+          resume.resolve();
+          const result = await request;
+          assert.equal(result.statusCode, status);
+          assert.equal(result.headers["set-cookie"], undefined);
+        } finally {
+          resume.resolve();
+          await paused.close();
+        }
+      }
+      const rotate = async () => {
+        const newPassword = random();
+        await api(change, cookie, { password: active, newPassword });
+        active = newPassword;
+      };
+      await race("auth/login", "", { username, password }, 401, rotate);
+      await race("account/delete", cookie, { password: active }, 403, rotate);
+      const other = await api("auth/login", "", { username, password: active });
+      await race(
+        change,
+        other.cookie,
+        { password: active, newPassword: random() },
+        401,
+        () => api(revokeOthers, cookie, { password: active }),
+      );
+      await race("auth/login", "", { username, password: active }, 401, () =>
+        api("account/delete", cookie, { password: active }),
+      );
+      await api("me", cookie, null, 401);
+    },
+  );
 });

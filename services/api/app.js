@@ -95,10 +95,11 @@ export async function createApp(pool, env) {
   );
   for (const path of ["/privacy", "/terms", "/legal", "/about"])
     app.get(path, page);
-  app.get("/:username", async (r, reply) => {
-    check(/^[a-z][a-z0-9]{4,31}$/i.test(r.params.username), 404);
-    return page(r, reply);
-  });
+  for (const path of ["/:username", "/u/:username"])
+    app.get(path, async (r, reply) => {
+      check(/^[a-z][a-z0-9]{4,31}$/i.test(r.params.username), 404);
+      return page(r, reply);
+    });
   for (const file of [
     "app.js",
     "legal.js",

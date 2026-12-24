@@ -661,3 +661,22 @@ dialog::backdrop {
   flex: none;
   font-size: 0.84rem;
 }
+
+.security-panel {
+  border-radius: 14px;
+  border: 1px solid var(--edge);
+}
+.security-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 14px;
+}
+.security-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 14px 14px;
+}
+.security-form [role="status"]:empty {
+  display: none;
+}

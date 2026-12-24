@@ -52,17 +52,20 @@ export function auth(
     check(result.rows.length, 404);
     return { revoked: true };
   });
+  function validPassword(password) {
+    return (
+      typeof password === "string" &&
+      password.isWellFormed() &&
+      password.length >= 12 &&
+      password.length <= 128 &&
+      !password.includes("\0")
+    );
+  }
   function credentials(r) {
     limit("auth:" + r.ip, 15);
     const name = username(r.body?.username);
     const password = r.body?.password;
-    check(
-      typeof password === "string" &&
-        password.isWellFormed() &&
-        password.length >= 12 &&
-        password.length <= 128 &&
-        !password.includes("\0"),
-    );
+    check(validPassword(password));
     limit("name:" + name, 8);
     return { name, password };
   }
@@ -86,6 +89,28 @@ export function auth(
   }
   app.post("/api/v1/auth/register", async (r, reply) => {
     const { name, password } = credentials(r);
+    check(
+      ![
+        "privacy",
+        "terms",
+        "legal",
+        "about",
+        "readyz",
+        "healthz",
+        "helpdesk",
+        "station",
+        "music",
+        "phone",
+        "gifts",
+        "account",
+        "accounts",
+        "billing",
+        "signin",
+        "signup",
+        "contact",
+        "payments",
+      ].includes(name),
+    );
     if (!settings.inviteOnly) {
       check(r.body.acceptTerms === true);
       limit("signup:" + r.ip, 6);
@@ -136,6 +161,25 @@ export function auth(
       return user;
     });
   });
+  // Verify with Argon2 before leasing a transaction. Then lock the identity
+  // before any session rows and recheck the credentials under that lock.
+  async function lockIdentity(c, id) {
+    const { rows } = await c.query(
+      "SELECT password_hash FROM identities WHERE user_id=$1 FOR UPDATE",
+      [id],
+    );
+    check(rows.length, 401);
+    return rows[0].password_hash;
+  }
+  async function lockSession(c, r) {
+    const hash = await lockIdentity(c, r.user.id);
+    const { rows } = await c.query(
+      "SELECT id FROM sessions WHERE user_id=$1 AND id=$2 AND digest=$3 AND expires_at>clock_timestamp() FOR UPDATE",
+      [r.user.id, r.user.session, sessionKey(r)],
+    );
+    check(rows.length, 401);
+    return hash;
+  }
   app.post("/api/v1/auth/login", async (r, reply) => {
     const { name, password } = credentials(r);
     const { rows } = await pool.query(
@@ -146,7 +190,11 @@ export function auth(
       argon.verify(rows[0]?.password_hash ?? dummy, password),
     );
     check(ok && rows.length, 401);
-    return issue(r, reply, async () => ({ id: rows[0].id, username: name }));
+    return issue(r, reply, async (c) => {
+      const { id, password_hash } = rows[0];
+      check((await lockIdentity(c, id)) === password_hash, 401);
+      return { id, username: name };
+    });
   });
   app.get("/api/v1/me", secured, async ({ user }) => ({
     id: user.id,
@@ -164,11 +212,14 @@ export function auth(
       ).rows,
   );
   async function revoke(r, reply, id) {
-    const result = await pool.query(
-      "DELETE FROM sessions WHERE user_id=$1 AND id=$2 RETURNING id",
-      [r.user.id, id],
-    );
-    check(result.rows.length, 404);
+    await transaction(pool, async (c) => {
+      await lockSession(c, r);
+      const result = await c.query(
+        "DELETE FROM sessions WHERE user_id=$1 AND id=$2 RETURNING id",
+        [r.user.id, id],
+      );
+      check(result.rows.length, 404);
+    });
     events.revoke(id);
     if (id === r.user.session) reply.clearCookie(cookie, cookieOpts);
     return { revoked: true };
@@ -179,44 +230,69 @@ export function auth(
   app.post("/api/v1/auth/logout", secured, async (r, reply) =>
     revoke(r, reply, r.user.session),
   );
-  app.post("/api/v1/account/delete", secured, async (r) => {
+  async function removeAccount(c, user) {
+    await c.query("DELETE FROM identities WHERE user_id=$1", [user]);
+    await c.query("DELETE FROM public_keys WHERE user_id=$1", [user]);
+    await c.query(
+      "DELETE FROM read_cursors WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
+      [user],
+    );
+    await c.query(
+      "DELETE FROM messages WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
+      [user],
+    );
+    await c.query("DELETE FROM dialogs WHERE $1 IN(lo,hi)", [user]);
+    await c.query(
+      "UPDATE users SET username='gone'||substr(replace(id::text,'-',''),1,28) WHERE id=$1",
+      [user],
+    );
+  }
+  async function confirmedMutation(r, action) {
     const user = r.user.id;
+    limit("confirm:" + user, 8);
+    limit("confirm-ip:" + r.ip, 15);
+    const { password, newPassword } = r.body ?? {};
+    check(validPassword(password), 403);
+    if (action === "password")
+      check(validPassword(newPassword) && newPassword !== password);
     const { rows } = await pool.query(
       "SELECT password_hash FROM identities WHERE user_id=$1",
       [user],
     );
-    check(
-      typeof r.body?.password === "string" &&
-        rows.length &&
-        (await passwordWork(() =>
-          argon.verify(rows[0].password_hash, r.body.password),
-        )),
-      403,
-    );
+    check(rows.length, 401);
+    const hash = rows[0].password_hash;
+    const replacement = await passwordWork(async () => {
+      check(await argon.verify(hash, password), 403);
+      if (action === "password")
+        return argon.hash(newPassword, passwordOptions);
+    });
     const sessions = await transaction(pool, async (c) => {
-      await c.query("DELETE FROM identities WHERE user_id=$1", [user]);
-      await c.query("DELETE FROM public_keys WHERE user_id=$1", [user]);
-      await c.query(
-        "DELETE FROM read_cursors WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
-        [user],
-      );
-      await c.query(
-        "DELETE FROM messages WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
-        [user],
-      );
-      await c.query("DELETE FROM dialogs WHERE $1 IN(lo,hi)", [user]);
-      await c.query(
-        "UPDATE users SET username='gone'||substr(replace(id::text,'-',''),1,28) WHERE id=$1",
-        [user],
-      );
+      check((await lockSession(c, r)) === hash, 403);
+      if (action === "delete") await removeAccount(c, user);
+      if (action === "password")
+        await c.query(
+          "UPDATE identities SET password_hash=$2 WHERE user_id=$1",
+          [user, replacement],
+        );
       return (
-        await c.query("DELETE FROM sessions WHERE user_id=$1 RETURNING id", [
-          user,
-        ])
+        await c.query(
+          "DELETE FROM sessions WHERE user_id=$1 AND ($2::uuid IS NULL OR id<>$2) RETURNING id, expires_at>clock_timestamp() AS active",
+          [user, action === "delete" ? null : r.user.session],
+        )
       ).rows;
     });
     for (const s of sessions) events.revoke(s.id);
-    return { ok: true };
-  });
+    if (action === "delete") return { ok: true };
+    return { revoked: sessions.filter((s) => s.active).length };
+  }
+  app.post("/api/v1/account/delete", secured, (r) =>
+    confirmedMutation(r, "delete"),
+  );
+  app.post("/api/v1/account/password", secured, (r) =>
+    confirmedMutation(r, "password"),
+  );
+  app.post("/api/v1/sessions/revoke-others", secured, (r) =>
+    confirmedMutation(r, "revoke"),
+  );
   return secured;
 }

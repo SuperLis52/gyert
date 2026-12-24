@@ -284,6 +284,79 @@ function messenger(user, me) {
   function seen() {
     if (!document.hidden) active?.read();
   }
+  function securityPanel(change, refreshSessions) {
+    const password = (title, current = false) =>
+      field(title, {
+        type: "password",
+        minLength: 12,
+        maxLength: 128,
+        autocomplete: current ? "current-password" : "new-password",
+      });
+    const old = password(t.oldPassword, true);
+    const next = change && password(t.newPassword);
+    const confirmNew = change && password(t.repeatPassword);
+    const status = el("small", { role: "status" });
+    const save = submit(change ? t.changePassword : t.revokeAll);
+    const form = el(
+      "form",
+      { className: "security-form" },
+      text("small", t.revokeNotice),
+      old.node,
+      change ? next.node : null,
+      change ? confirmNew.node : null,
+      status,
+      save,
+    );
+    const panel = el(
+      "details",
+      { className: "security-panel" },
+      text("summary", change ? t.changePassword : t.revokeAll),
+      form,
+    );
+    panel.ontoggle = () => {
+      if (!panel.open) {
+        form.reset();
+        status.textContent = "";
+      }
+    };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (save.disabled) return;
+      status.className = "error";
+      if (change && next.input.value !== confirmNew.input.value) {
+        status.textContent = t.mismatch;
+        confirmNew.input.focus();
+        return;
+      }
+      if (change && old.input.value === next.input.value) {
+        status.textContent = t.samePassword;
+        next.input.focus();
+        return;
+      }
+      const data = { password: old.input.value };
+      if (change) data.newPassword = next.input.value;
+      save.disabled = true;
+      status.textContent = "";
+      try {
+        const result = await request(
+          change ? "account/password" : "sessions/revoke-others",
+          data,
+        );
+        form.reset();
+        status.className = "";
+        status.textContent =
+          (change ? t.changed + " " : "") + t.ended + " " + result.revoked;
+        await refreshSessions();
+      } catch (err) {
+        old.input.value = "";
+        status.textContent =
+          err.status === 403 ? t.wrongPassword : errorText(err);
+      } finally {
+        save.disabled = false;
+      }
+    };
+    return panel;
+  }
   function profile() {
     const sessions = div("sessions"),
       problem = alert();
@@ -337,9 +410,20 @@ function messenger(user, me) {
       ),
       avatar(user.username),
       text("h3", "@" + user.username),
-      copy(location.origin + "/" + user.username, t.copyLink),
+      copy(
+        location.origin +
+          (["privacy", "terms", "legal", "about", "readyz", "healthz"].includes(
+            user.username,
+          )
+            ? "/u/"
+            : "/") +
+          user.username,
+        t.copyLink,
+      ),
       text("h3", t.sessions),
       sessions,
+      securityPanel(false, load),
+      securityPanel(true, load),
       text("h3", "Ключ переписки"),
       text(
         "small",
@@ -411,6 +495,11 @@ function messenger(user, me) {
         "secondary danger",
       ),
     );
+    dialog.onclose = () => {
+      dialog.querySelectorAll('input[type="password"]').forEach((input) => {
+        input.value = "";
+      });
+    };
     dialog.showModal();
     load();
   }
@@ -819,7 +908,7 @@ function messenger(user, me) {
     () => exit(t.again),
   );
   if (location.pathname.length > 1) {
-    search.value = location.pathname.slice(1);
+    search.value = location.pathname.replace(/^\/(u\/)?/, "");
     searchBox.requestSubmit();
     history.replaceState(null, "", "/");
   }

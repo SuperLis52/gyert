@@ -71,7 +71,7 @@ test("01/12 registration warnings, validation and theme in an isolated DOM", asy
   assert.deepEqual(Object.keys(dom.window.localStorage), ["theme"]);
   dom.window.close();
 });
-test("legal pages and footer show the approved founding credit", async () => {
+test("legal pages and footer show the approved brand owner", async () => {
   const { footer, showDocument } = await import("../apps/client/legal.js");
   for (const path of ["/privacy", "/terms", "/legal", "/about"]) {
     const dom = new JSDOM("<main></main>", {
@@ -81,7 +81,11 @@ test("legal pages and footer show the approved founding credit", async () => {
     const document = dom.window.document;
     globalThis.location = dom.window.location;
     assert.ok(showDocument(document.querySelector("main")));
-    assert.match(footer().textContent, /Founded by Elisei Zamotaev\./);
+    assert.match(footer().textContent, /Brand owner · Ellis A\. G\. Zamotti/);
+    assert.equal(
+      document.body.textContent.includes("Елисей Замотаев"),
+      path === "/privacy",
+    );
     if (path != "/legal" && path != "/about")
       assert.match(document.querySelector("article").textContent, /шифрован/);
     const node = footer();

@@ -23,4 +23,4 @@ Gyert Messenger для обмена тестовыми сообщениями с
 
 © 2026 Gyert Etc. All rights reserved.
 
-Founded by Elisei Zamotaev.
+Brand owner · Ellis A. G. Zamotti

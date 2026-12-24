@@ -114,9 +114,12 @@ async function run() {
   assert.ok(ci || /^https:\/\/gyert[a-z0-9-]*\.onrender\.com$/.test(origin));
 
   one = await chromium.launch();
-  two = await firefox.launch();
+  const profile = !ci && process.env.GYERT_FIREFOX_PROFILE;
+  two = profile
+    ? await firefox.launchPersistentContext(profile, options)
+    : await firefox.launch();
   const ca = await one.newContext(options),
-    cb = await two.newContext(options);
+    cb = profile ? two : await two.newContext(options);
   let left = await ca.newPage(),
     right = await cb.newPage();
   stage = "01,02";
@@ -257,6 +260,28 @@ async function run() {
       timeout,
     });
   }
+  await left.reload();
+  await left.locator(".row").click();
+  await expect(left.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
+  stage = "profile-security";
+  await left.locator(".selfname").click();
+  const security = left.locator(".security-panel").last();
+  await security.locator("summary").click();
+  const passwords = security.locator("input");
+  await passwords.nth(0).fill(a.password);
+  const updated = random();
+  await passwords.nth(1).fill(updated);
+  await passwords.nth(2).fill(random());
+  await security.locator("button").click();
+  await expect(security.locator("[role=status]")).toHaveText(t.mismatch);
+  await passwords.nth(2).fill(updated);
+  await security.locator("button").click();
+  await expect(security.locator("[role=status]")).toContainText(t.changed, {
+    timeout,
+  });
+  await expect(passwords.first()).toHaveValue("");
+  await expect(left.locator("dialog .session")).toHaveCount(1);
+  await left.keyboard.press("Escape");
   await left.reload();
   await left.locator(".row").click();
   await expect(left.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
