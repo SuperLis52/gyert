@@ -289,6 +289,10 @@ async function run() {
   await left.locator(".row").click();
   await expect(left.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
   stage = "profile-security";
+  // A phone shows the conversation and the chat list on separate screens.
+  // Keep the 360px viewport in both CI and the published-site scenario.
+  await left.setViewportSize({ width: 360, height: 580 });
+  await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
   const security = left.locator(".security-panel").last();
   await security.locator("summary").click();
