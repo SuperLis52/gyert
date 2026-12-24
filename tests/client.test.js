@@ -55,7 +55,8 @@ test("01/12 registration warnings, validation and theme in an isolated DOM", asy
   const { document } = dom.window;
   assert.equal(document.querySelector("form button").textContent, t.login);
   document.querySelector(".tabs button:last-child").click();
-  assert.equal(document.querySelector(".notice").textContent, t.notice);
+  assert.equal(document.querySelector(".notice"), null);
+  assert.equal(document.querySelectorAll("footer a").length, 3);
   assert.equal(document.querySelector("[type=checkbox]").required, true);
   const inputs = document.querySelectorAll("input");
   inputs[0].value = "bad_1";
@@ -69,4 +70,22 @@ test("01/12 registration warnings, validation and theme in an isolated DOM", asy
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.deepEqual(Object.keys(dom.window.localStorage), ["theme"]);
   dom.window.close();
+});
+test("legal pages and footer identify the operator", async () => {
+  const { footer, showDocument } = await import("../apps/client/legal.js");
+  for (const path of ["/privacy", "/terms", "/legal"]) {
+    const dom = new JSDOM("<main></main>", {
+      url: "https://alpha.invalid" + path,
+    });
+    globalThis.document = dom.window.document;
+    globalThis.location = dom.window.location;
+    assert.ok(showDocument(document.querySelector("main")));
+    assert.match(
+      footer().textContent,
+      /Operated by Shanghai BaZa Trading Co\., Ltd\./,
+    );
+    if (path != "/legal")
+      assert.match(document.querySelector("article").textContent, /шифрован/);
+    dom.window.close();
+  }
 });

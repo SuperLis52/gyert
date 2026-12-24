@@ -1,3 +1,4 @@
+import { footer, links, showDocument } from "./legal.js";
 import { t, errorText } from "./ru.js";
 import { api, listen } from "./transport.js";
 import { outbox, merge } from "./state.js";
@@ -29,7 +30,7 @@ try {
 document.documentElement.dataset.theme = mode;
 root.removeAttribute("aria-busy");
 const alert = () => el("div", { role: "alert", className: "error" });
-const notice = () => text("p", t.notice, "notice");
+
 const submit = (label) =>
   el("button", { type: "submit", className: "primary" }, label);
 const username = () =>
@@ -41,19 +42,13 @@ const username = () =>
     autocapitalize: "none",
   });
 const clean = (input) => input.value.trim().replace(/^@/, "");
-const brand = () =>
-  div(
-    "brand",
-    mark(),
-    text("strong", t.title),
-    text("small", t.alpha, "badge"),
-  );
+const brand = () => div("brand", mark(), text("strong", t.title));
 function card(...children) {
   root.className = "auth";
   root.replaceChildren(
     div("corner", theme()),
     div("card", brand(), ...children),
-    text("small", t.rights, "rights"),
+    footer(),
   );
 }
 function auth(register = false, kept = "", reason = "") {
@@ -104,7 +99,7 @@ function auth(register = false, kept = "", reason = "") {
   );
   card(
     tabs,
-    register ? notice() : null,
+
     form,
     text("p", t.unavailable, "subtle"),
   );
@@ -350,6 +345,7 @@ function chat(user) {
       copy(location.origin + "/" + user.username, t.copyLink),
       text("h3", t.sessions),
       sessions,
+      links(),
       problem,
       button(
         t.logout,
@@ -519,7 +515,7 @@ function chat(user) {
     const current = { id, pending, read, sync, problem };
     active = current;
     root.classList.add("opened");
-    panel.replaceChildren(head, notice(), historyBox, down, problem, form);
+    panel.replaceChildren(head, historyBox, down, problem, form);
     function nearEnd() {
       return (
         historyBox.scrollHeight -
@@ -678,6 +674,7 @@ function chat(user) {
   refresh();
 }
 async function boot() {
+  if (showDocument(root)) return;
   if (location.pathname === "/owner") return owner();
   try {
     chat(await api("me"));

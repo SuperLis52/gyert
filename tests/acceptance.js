@@ -49,7 +49,7 @@ async function register(page, profile, index) {
   await expect(page.locator(".tabs")).toBeVisible();
   await expect(page.locator(".bubble")).toHaveCount(0);
   await page.locator(".tabs button").last().click();
-  await expect(page.locator(".notice")).toHaveText(t.notice);
+  await expect(page.locator("footer a")).toHaveCount(3);
   const inputs = page.locator("form input");
   await inputs.nth(0).fill(profile.username);
   await inputs.nth(1).fill(profile.password);
@@ -64,7 +64,7 @@ async function find(page, peer) {
   await page.locator(".search input").fill("@" + peer.username);
   await page.locator(".search input").press("Enter");
   await page.locator(".match button").click();
-  await expect(page.locator(".panel .notice")).toHaveText(t.notice);
+  await expect(page.locator(".composer")).toBeVisible();
 }
 async function send(page, value) {
   const box = page.locator("textarea");

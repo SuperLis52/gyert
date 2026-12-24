@@ -609,3 +609,44 @@ dialog::backdrop {
     transition: none !important;
   }
 }
+.identity {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  color: var(--mute);
+  font-size: 0.81rem;
+}
+.identity strong {
+  font-size: 1rem;
+  color: var(--ink);
+}
+.policies {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 15px;
+  font-size: 0.85rem;
+}
+.policies a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.policies a:hover {
+  text-decoration: underline;
+}
+.document {
+  width: min(100%, 720px);
+  gap: 10px;
+  line-height: 1.6;
+}
+.document h2 {
+  margin-top: 12px;
+  font-size: 1.1rem;
+}
+.document h1,
+.document > a {
+  text-align: left;
+}

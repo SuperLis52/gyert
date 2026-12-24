@@ -84,12 +84,14 @@ export async function createApp(pool, env) {
   const page = asset("index.html", "text/html; charset=utf-8");
   app.get("/", page);
   app.get("/owner", page);
+  for (const path of ["/privacy", "/terms", "/legal"]) app.get(path, page);
   app.get("/:username", async (r, reply) => {
     check(/^[a-z][a-z0-9]{4,31}$/i.test(r.params.username), 404);
     return page(r, reply);
   });
   for (const file of [
     "app.js",
+    "legal.js",
     "state.js",
     "transport.js",
     "ru.js",
