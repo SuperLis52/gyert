@@ -1,3 +1,4 @@
+import { removeProfiles } from "./profiles.js";
 import argon from "argon2";
 import { transaction } from "./db.js";
 import { check, random, username, uuid, passwordOptions } from "./security.js";
@@ -231,6 +232,7 @@ export function auth(
     revoke(r, reply, r.user.session),
   );
   async function removeAccount(c, user) {
+    await removeProfiles(c, user);
     await c.query("DELETE FROM identities WHERE user_id=$1", [user]);
     await c.query("DELETE FROM public_keys WHERE user_id=$1", [user]);
     await c.query(

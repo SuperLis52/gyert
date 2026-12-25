@@ -67,20 +67,41 @@ export async function restore(id, request, armoredKey, passphrase) {
   if (secret.getFingerprint() !== pub.getFingerprint()) throw Error();
   await store(id, secret.armor());
 }
-export async function contact(me, chat, request) {
+export async function contact(me, chat, request, expected) {
   const { peer, armor } = await request("dialogs/" + chat + "/key");
+  if (expected && expected !== peer) throw Error("changed");
   if (!armor) throw Error("missing");
   const pub = await pgp.readKey({ armoredKey: armor });
   const fingerprint = pub.getFingerprint();
+  if (pub.isPrivate() || fingerprint === me.pub.getFingerprint())
+    throw Error("changed");
   const key = me.id + ":" + peer;
   const pinned = await store(key);
   if (pinned && pinned !== fingerprint) throw Error("changed");
   if (!pinned) await store(key, fingerprint);
   return { pub, peer, chat };
 }
-export async function seal(me, to, nonce, text, reply) {
+const trustKey = (me, to) =>
+  [
+    "verified",
+    me.id,
+    me.pub.getFingerprint(),
+    to.peer,
+    to.pub.getFingerprint(),
+  ].join(":");
+export async function verifiedContact(me, to) {
+  return (await store(trustKey(me, to))) === true;
+}
+export async function verifyContact(me, to) {
+  if (!(await verifiedContact(me, to))) await store(trustKey(me, to), true);
+}
+export async function seal(me, to, nonce, text, reply, attachment) {
   const content = [to.chat, me.id, to.peer, nonce, text];
   if (reply) content.push([reply.sender, reply.nonce]);
+  if (attachment) {
+    if (!reply) content.push(null);
+    content.push(metadata(attachment));
+  }
   const message = await pgp.createMessage({
     text: JSON.stringify(content),
   });
@@ -107,7 +128,7 @@ export async function openMessage(me, to, row) {
   if (signatures.length !== 1) throw Error();
   await signatures[0].verified;
   const payload = JSON.parse(data);
-  if (!Array.isArray(payload) || payload.length < 5 || payload.length > 6)
+  if (!Array.isArray(payload) || payload.length < 5 || payload.length > 7)
     throw Error();
   const [chat, sender, peer, nonce, body, ref] = payload;
   if (
@@ -120,6 +141,11 @@ export async function openMessage(me, to, row) {
   )
     throw Error();
   if (payload.length === 5) return { body };
+  const result = { body };
+  if (payload.length === 7) {
+    result.attachment = metadata(payload[6]);
+    if (ref === null) return result;
+  }
   if (
     !Array.isArray(ref) ||
     ref.length !== 2 ||
@@ -129,5 +155,121 @@ export async function openMessage(me, to, row) {
     (ref[0] === sender && ref[1] === nonce)
   )
     throw Error();
-  return { body, reply: { sender: ref[0], nonce: ref[1] } };
+  return { ...result, reply: { sender: ref[0], nonce: ref[1] } };
+}
+
+// A contact portrait belongs to the viewer. Bind the decrypted value to the
+// viewer and the contact before rendering it. The server sees only armor.
+export async function protectPortrait(me, peer, data) {
+  return pgp.encrypt({
+    message: await pgp.createMessage({
+      text: JSON.stringify(["portrait-1", me.id, peer, data]),
+    }),
+    encryptionKeys: me.pub,
+    signingKeys: me.secret,
+  });
+}
+export async function readPortrait(me, peer, armor) {
+  const { data, signatures } = await pgp.decrypt({
+    message: await pgp.readMessage({ armoredMessage: armor }),
+    decryptionKeys: me.secret,
+    verificationKeys: me.pub,
+    expectSigned: true,
+    config: { maxDecompressedMessageSize: 91000 },
+  });
+  if (signatures.length !== 1) throw Error();
+  await signatures[0].verified;
+  const [kind, owner, id, jpeg] = JSON.parse(data);
+  if (
+    kind !== "portrait-1" ||
+    owner !== me.id ||
+    id !== peer ||
+    !validPortrait(jpeg)
+  )
+    throw Error();
+  return jpeg;
+}
+export function validPortrait(value) {
+  return (
+    typeof value === "string" &&
+    value.length <= 87500 &&
+    /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(value)
+  );
+}
+export const fileLimit = 5 * 1024 * 1024;
+const fileShapes = [
+  "original",
+  "circle",
+  "square",
+  "oval",
+  "rectangle",
+  "rounded",
+];
+const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+export function safeName(value) {
+  const cleaned = value
+    .normalize("NFC")
+    .replace(/[\\/:*?"<>|\p{C}]/gu, "_")
+    .replace(/^[. ]+|[. ]+$/g, "");
+  return [...cleaned].slice(-150).join("") || "file";
+}
+function metadata(file) {
+  if (
+    !file ||
+    typeof file.id !== "string" ||
+    !uuidPattern.test(file.id) ||
+    typeof file.name !== "string" ||
+    safeName(file.name) !== file.name ||
+    !Number.isSafeInteger(file.size) ||
+    file.size < 1 ||
+    file.size > fileLimit ||
+    typeof file.hash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(file.hash) ||
+    !fileShapes.includes(file.shape) ||
+    (file.thumb !== null &&
+      (!validPortrait(file.thumb) || file.thumb.length > 7400))
+  )
+    throw Error();
+  return {
+    id: file.id,
+    name: file.name,
+    size: file.size,
+    hash: file.hash,
+    shape: file.shape,
+    thumb: file.thumb,
+  };
+}
+async function digest(bytes) {
+  return Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    (n) => n.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export async function encryptFile(me, to, file) {
+  if (!file.size || file.size > fileLimit)
+    throw Object.assign(Error(), { status: 413 });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const body = await pgp.encrypt({
+    message: await pgp.createMessage({ binary: bytes }),
+    encryptionKeys: [me.pub, to.pub],
+    signingKeys: me.secret,
+  });
+  return { body, hash: await digest(bytes) };
+}
+export async function decryptFile(me, to, msg, body) {
+  const file = metadata(msg.attachment);
+  if (msg.sender_id !== me.id && msg.sender_id !== to.peer) throw Error();
+  const { data, signatures } = await pgp.decrypt({
+    message: await pgp.readMessage({ armoredMessage: body }),
+    decryptionKeys: me.secret,
+    verificationKeys: msg.sender_id === me.id ? me.pub : to.pub,
+    expectSigned: true,
+    format: "binary",
+    config: { maxDecompressedMessageSize: fileLimit + 65536 },
+  });
+  if (signatures.length !== 1) throw Error();
+  await signatures[0].verified;
+  if (data.length !== file.size || (await digest(data)) !== file.hash)
+    throw Error();
+  return data;
 }

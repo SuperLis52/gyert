@@ -1,0 +1,303 @@
+import { button, clock, date, div, el, icon, text } from "./ui.js";
+
+const info =
+  "Публикации и @имя автора видны всем пользователям Gyert. Сервер хранит текст без сквозного шифрования.";
+const label = (kind) => (kind === "group" ? "Группа" : "Канал");
+
+export function rooms({ dialog, request }) {
+  const screen = div("rooms");
+  dialog.replaceChildren(screen);
+  if (!dialog.open) dialog.showModal();
+  const error = el("small", { className: "error", role: "alert" });
+  const current = (node) =>
+    dialog.open && screen.isConnected && screen.contains(node);
+  function show(title, back, ...content) {
+    screen.replaceChildren(
+      div(
+        "top",
+        back ? icon("back", back) : null,
+        text("h2", title),
+        icon("close", () => dialog.close()),
+      ),
+      error,
+      ...content,
+    );
+    error.textContent = "";
+    dialog.scrollTop = 0;
+  }
+  function fail(e) {
+    error.textContent =
+      {
+        400: "Проверьте длину и символы.",
+        403: "Нет права на это действие.",
+        404: "Больше недоступно.",
+        429: "Достигнут лимит. Попробуйте позднее.",
+      }[e.status] || "Не удалось обновить. Проверьте соединение и повторите.";
+  }
+  function action(title, fn, style = "secondary") {
+    const b = button(
+      title,
+      async () => {
+        b.disabled = true;
+        error.textContent = "";
+        try {
+          await fn(b);
+        } catch (e) {
+          if (current(b)) fail(e);
+        } finally {
+          b.disabled = false;
+        }
+      },
+      style,
+    );
+    return b;
+  }
+  function list() {
+    const results = div("room-results");
+    const query = el("input", {
+      type: "search",
+      placeholder: "Поиск по названию",
+      maxLength: 64,
+    });
+    let generation = 0;
+    async function search() {
+      const n = ++generation;
+      try {
+        const items = await request(
+          "rooms?q=" + encodeURIComponent(query.value.trim()),
+        );
+        if (n !== generation || !current(results)) return;
+        error.textContent = "";
+        results.replaceChildren(
+          ...items.map((item) => {
+            const entry = button("", () => view(item.id), "room-row");
+            entry.append(
+              text("strong", item.title),
+              text(
+                "small",
+                [
+                  label(item.kind),
+                  "@" + item.username,
+                  item.mine ? "Создатель" : item.joined ? "Вы участвуете" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              ),
+            );
+            return entry;
+          }),
+        );
+        if (!items.length)
+          results.append(
+            text(
+              "p",
+              query.value
+                ? "Ничего не найдено"
+                : "Здесь появятся публичные группы и каналы.",
+            ),
+          );
+      } catch (e) {
+        if (n === generation && current(results)) fail(e);
+      }
+    }
+    let timer;
+    query.oninput = () => {
+      ++generation;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (current(results)) search();
+      }, 350);
+    };
+    show(
+      "Публичные чаты",
+      null,
+      div(
+        "room-controls",
+        button("Создать группу", () => create("group"), "secondary"),
+        button("Создать канал", () => create("channel"), "secondary"),
+      ),
+      query,
+      results,
+    );
+    results.textContent = "Загрузка…";
+    search();
+  }
+  function create(kind) {
+    const input = el("input", {
+      maxLength: 64,
+      placeholder: "Название",
+      minLength: 2,
+    });
+    const save = action(
+      "Создать",
+      async (b) => {
+        const { id } = await request("rooms", { kind, title: input.value });
+        if (current(b)) view(id);
+      },
+      "primary",
+    );
+    input.oninput = () => (save.disabled = input.value.trim().length < 2);
+    input.oninput();
+    show(
+      label(kind),
+      list,
+      input,
+      text(
+        "p",
+        kind === "group"
+          ? "Писать смогут все, кто вступит в группу."
+          : "Публиковать сообщения сможете только вы.",
+      ),
+      text("small", info),
+      save,
+    );
+    input.focus();
+  }
+  function view(id) {
+    const path = "rooms/" + id;
+    const feed = div("room-feed");
+    const controls = div("room-controls");
+    const subtitle = text("small", "Загрузка…");
+    const composer = div("room-controls");
+    const input = el("textarea", {
+      placeholder: "Публичное сообщение",
+      rows: 2,
+      maxLength: 2000,
+    });
+    let nonce = crypto.randomUUID();
+    input.oninput = () => {
+      nonce = crypto.randomUUID();
+    };
+    let revision = 0,
+      stamp = "",
+      before = "";
+    const send = action(
+      "Отправить",
+      async () => {
+        if (!input.value.trim()) return;
+        const token = nonce;
+        await request(path, {
+          action: "send",
+          body: input.value,
+          nonce: token,
+        });
+        if (nonce === token) {
+          input.value = "";
+          input.oninput();
+        }
+        before = "";
+        await refresh(true);
+      },
+      "primary",
+    );
+    function post(p, room) {
+      const tools = div(
+        "room-tools",
+        text(
+          "small",
+          "@" +
+            p.username +
+            " · " +
+            date(p.created_at) +
+            " " +
+            clock(p.created_at),
+        ),
+      );
+      function moderate(name, verb) {
+        tools.append(
+          action(
+            name,
+            async () => {
+              if (!window.confirm(name + "?")) return;
+              await request(path, { action: verb, id: p.id });
+              await refresh();
+            },
+            "room-link",
+          ),
+        );
+      }
+      if (room.mine || p.mine) moderate("Удалить", "remove");
+      if (!p.mine) moderate("Пожаловаться и скрыть", "report");
+      return div("room-post", tools, text("p", p.body));
+    }
+    async function refresh(scroll = false) {
+      const n = ++revision;
+      const data = await request(path + (before ? "?before=" + before : ""));
+      if (!current(feed) || n !== revision) return;
+      const group = data.kind === "group";
+      screen.querySelector("h2").textContent = data.title;
+      subtitle.textContent =
+        label(data.kind) +
+        " · @" +
+        data.username +
+        " · " +
+        (group ? "Участников " : "Подписчиков ") +
+        data.members;
+      const next = JSON.stringify(data);
+      if (stamp === next) return;
+      stamp = next;
+      const bottom =
+        scroll || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
+      const offset = feed.scrollTop;
+      controls.replaceChildren();
+      if (!data.mine)
+        controls.append(
+          action(
+            data.joined
+              ? group
+                ? "Выйти"
+                : "Отписаться"
+              : group
+                ? "Вступить"
+                : "Подписаться",
+            async () => {
+              await request(path, { action: data.joined ? "leave" : "join" });
+              await refresh();
+            },
+          ),
+        );
+      if (before)
+        controls.append(
+          action("К новым", async () => {
+            before = "";
+            await refresh(true);
+          }),
+        );
+      if (data.more)
+        controls.append(
+          action("Ранее", async () => {
+            before = data.posts[0].seq;
+            await refresh(true);
+          }),
+        );
+      if (data.mine || (group && data.joined)) {
+        if (!composer.contains(input)) composer.replaceChildren(input, send);
+      } else composer.replaceChildren();
+      feed.replaceChildren(...data.posts.map((p) => post(p, data)));
+      if (!data.posts.length) feed.append(text("p", "Пока нет публикаций"));
+      feed.scrollTop = bottom ? feed.scrollHeight : offset;
+    }
+    show(
+      "Публичный чат",
+      list,
+      subtitle,
+      text("small", info),
+      controls,
+      feed,
+      composer,
+    );
+    async function poll() {
+      if (!current(feed)) return;
+      if (!document.hidden && !before) {
+        try {
+          await refresh();
+        } catch (e) {
+          if (current(feed)) fail(e);
+        }
+      }
+      if (current(feed)) setTimeout(poll, 6000);
+    }
+    poll();
+  }
+  list();
+}

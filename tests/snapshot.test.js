@@ -1,0 +1,215 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import pg from "pg";
+import { migrate, ready } from "../services/api/db.js";
+
+async function memoryPool(t) {
+  const db = new PGlite();
+  t.after(() => db.close());
+  const query = (sql, args) =>
+    args ? db.query(sql, args) : db.exec(sql).then((results) => results.at(-1));
+  return {
+    query,
+    async connect() {
+      return { query, release() {} };
+    },
+  };
+}
+
+// The workflow creates a throwaway PostgreSQL container. Never touch the
+// database used concurrently by the API tests or use a deployment URL.
+async function ciPool(t) {
+  const password = process.env.POSTGRES_PASSWORD;
+  assert.ok(/^[a-f0-9]{64}$/.test(password));
+  assert.ok(
+    process.env.CI_DATABASE_URL ===
+      `postgres://postgres:${password}@127.0.0.1:55432/gyert_ci`,
+  );
+  const options = {
+    user: "postgres",
+    host: "127.0.0.1",
+    port: 55432,
+    password,
+    connectionTimeoutMillis: 5000,
+  };
+  const admin = new pg.Client({ ...options, database: "postgres" });
+  await admin.connect();
+  try {
+    await admin.query("CREATE DATABASE gyert_ci_snapshot TEMPLATE template0");
+  } finally {
+    await admin.end();
+  }
+  const pool = new pg.Pool({ ...options, database: "gyert_ci_snapshot" });
+  t.after(() => pool.end());
+  return pool;
+}
+
+async function prepareLegacy(pool) {
+  await pool.query(
+    "CREATE TABLE public.gyert_schema(version text PRIMARY KEY, checksum text NOT NULL)",
+  );
+  for (const file of ["001_alpha.sql", "002_private.sql"]) {
+    const sql = await readFile(
+      new URL("../db/migrations/" + file, import.meta.url),
+      "utf8",
+    );
+    await pool.query(sql);
+    await pool.query("INSERT INTO public.gyert_schema VALUES ($1,$2)", [
+      file,
+      createHash("sha256").update(sql).digest("hex"),
+    ]);
+  }
+  await pool.query(`
+    CREATE TABLE public.unrelated_fixture (note text);
+    CREATE SCHEMA other_fixture;
+    CREATE TABLE other_fixture.users (note text);
+    INSERT INTO public.users (username) VALUES ('first1'),('second2');
+    INSERT INTO public.identities SELECT id, 'test-hash' FROM public.users;
+    INSERT INTO public.dialogs (lo,hi,last_seq)
+      SELECT a.id,b.id,1 FROM public.users a JOIN public.users b ON a.id < b.id;
+    INSERT INTO public.messages(dialog_id,seq,sender_id,client_message_id,format,body)
+      SELECT id,1,lo,gen_random_uuid(),'test-text-v1','test message' FROM public.dialogs;
+    INSERT INTO public.read_cursors SELECT hi,id,1 FROM public.dialogs;
+    INSERT INTO public.invites(digest,expires_at) VALUES ('test-digest', now());
+  `);
+}
+
+const snapshotExists = async (pool) =>
+  (
+    await pool.query(
+      "SELECT to_regnamespace('gyert_before_003') IS NOT NULL AS present",
+    )
+  ).rows[0].present;
+
+// Simulate a copy defect inside the same transaction. The wrapper is confined
+// to this test connection. No hook or alternate migration path in the service.
+function afterCopy(pool, fault) {
+  return {
+    async connect() {
+      const c = await pool.connect();
+      return {
+        release: () => c.release(),
+        async query(sql, args) {
+          const res = await c.query(sql, args);
+          if (
+            sql.startsWith(
+              "REVOKE ALL ON ALL TABLES IN SCHEMA gyert_before_003",
+            )
+          )
+            await c.query(fault);
+          return res;
+        },
+      };
+    },
+  };
+}
+
+async function upgrade(pool) {
+  await prepareLegacy(pool);
+  assert.equal(await ready(pool), false);
+  for (const fault of [
+    "DELETE FROM gyert_before_003.messages",
+    "INSERT INTO gyert_before_003.invites TABLE public.invites",
+  ]) {
+    await assert.rejects(
+      migrate(afterCopy(pool, fault)),
+      /database snapshot mismatch/,
+    );
+    assert.equal(await snapshotExists(pool), false);
+    assert.equal(
+      (await pool.query("SELECT count(*)::int AS n FROM public.gyert_schema"))
+        .rows[0].n,
+      2,
+    );
+  }
+
+  // A conflict during 004 must undo the verified copy, 003 and the version
+  // records together. The original conversation must still be readable.
+  await assert.rejects(
+    migrate(afterCopy(pool, "CREATE TABLE public.attachments (collision int)")),
+    { code: "42P07" },
+  );
+  assert.equal(await snapshotExists(pool), false);
+  assert.equal(
+    (await pool.query("SELECT to_regclass('public.profiles') AS profiles"))
+      .rows[0].profiles,
+    null,
+  );
+  assert.equal(
+    (await pool.query("SELECT body FROM public.messages")).rows[0].body,
+    "test message",
+  );
+
+  await migrate(pool);
+  assert.equal(await ready(pool), true);
+  assert.equal(await snapshotExists(pool), true);
+  const { rows } = await pool.query(`
+    SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='gyert_before_003' AND c.relkind='r' ORDER BY relname`);
+  assert.deepEqual(
+    rows.map((row) => row.relname),
+    [
+      "blocks",
+      "dialogs",
+      "gyert_schema",
+      "identities",
+      "invites",
+      "messages",
+      "public_keys",
+      "read_cursors",
+      "reports",
+      "sessions",
+      "users",
+    ],
+  );
+  const acl = await pool.query(`
+    SELECT 1 FROM pg_namespace n, aclexplode(n.nspacl) a
+      WHERE n.nspname='gyert_before_003' AND a.grantee=0
+    UNION ALL SELECT 1 FROM pg_class c, aclexplode(c.relacl) a
+      WHERE c.relnamespace='gyert_before_003'::regnamespace AND a.grantee=0`);
+  assert.equal(acl.rows.length, 0);
+  assert.equal(
+    (await pool.query("SELECT body FROM gyert_before_003.messages")).rows[0]
+      .body,
+    "test message",
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM gyert_before_003.gyert_schema",
+      )
+    ).rows[0].n,
+    2,
+  );
+  await pool.query("UPDATE public.messages SET body='later'");
+  await migrate(pool);
+  assert.equal(
+    (await pool.query("SELECT body FROM gyert_before_003.messages")).rows[0]
+      .body,
+    "test message",
+  );
+  assert.equal(
+    (await pool.query("SELECT body FROM public.messages")).rows[0].body,
+    "later",
+  );
+}
+
+test("fresh PGlite migration creates no copy", async (t) => {
+  const pool = await memoryPool(t);
+  await migrate(pool);
+  assert.equal(await ready(pool), true);
+  assert.equal(await snapshotExists(pool), false);
+});
+
+test("PGlite snapshots only prior Gyert data, verifies both directions and rolls back mismatches", async (t) => {
+  await upgrade(await memoryPool(t));
+});
+
+if (process.env.GITHUB_ACTIONS === "true" && process.env.CI_DATABASE_URL) {
+  test("PostgreSQL snapshots only prior Gyert data and rolls back copy mismatches", async (t) => {
+    await upgrade(await ciPool(t));
+  });
+}

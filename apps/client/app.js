@@ -1,4 +1,10 @@
+import { createPeople } from "./people.js";
+import { rooms } from "./rooms.js";
+import { openGifts } from "./gifts.js";
+import { attachPicker, uploadFile, fileCard } from "./media.js";
 import {
+  verifiedContact,
+  verifyContact,
   identity,
   backup,
   restore,
@@ -21,7 +27,6 @@ import {
   field,
   theme,
   copy,
-  avatar,
   date,
   clock,
   bubble,
@@ -212,10 +217,24 @@ function messenger(user, me) {
       "top",
       mark(),
       text("h1", t.chats),
+      icon("contacts", () => people.contacts(), "icon", t.contacts),
       icon("newChat", () => {
         search.focus();
         search.select();
       }),
+    ),
+    div(
+      "explore",
+      button(
+        "Группы и каналы",
+        () => rooms({ dialog, user, request }),
+        "community",
+      ),
+      button(
+        "Gyert Gifts",
+        () => openGifts({ dialog, request, settings: profile }),
+        "gifts-launch",
+      ),
     ),
     searchBox,
     found,
@@ -226,7 +245,7 @@ function messenger(user, me) {
       "self",
       button("@" + user.username, profile, "selfname"),
       theme(),
-      icon("profile", profile),
+      icon("settings", profile, "icon", t.settings),
     ),
   );
   const panel = el("section", { className: "panel" });
@@ -242,6 +261,34 @@ function messenger(user, me) {
     searchId = 0;
   const drafts = new Map(),
     replies = new Map();
+  const people = createPeople({
+    user,
+    me,
+    request,
+    dialog,
+    settings: profile,
+    changed() {
+      if (closed) return;
+      const mine = people.mine();
+      side
+        .querySelector(".selfname")
+        .replaceChildren(people.face(mine), text("strong", people.name(mine)));
+      drawList();
+      active?.updateTitle();
+    },
+    async openPeer(p) {
+      const row = await request("dialogs", { peer_id: p.id });
+      if (!closed) {
+        dialog.close();
+        open({ ...row, username: p.username, peer_id: p.id });
+      }
+    },
+  });
+  const reloadPeople = () =>
+    people.load().catch((e) => {
+      if (!closed) err.textContent = errorText(e);
+    });
+  let initial = true;
   const queue = outbox(
     request,
     (sent) => {
@@ -250,7 +297,16 @@ function messenger(user, me) {
     },
     async (item) => {
       const to = await contact(me, item.chat, request);
-      return seal(me, to, item.client_message_id, item.body, item.reply);
+      if (to.peer !== item.recipient) throw Error("changed");
+      await uploadFile(me, to, item, request);
+      return seal(
+        me,
+        to,
+        item.client_message_id,
+        item.body,
+        item.reply,
+        item.attachment,
+      );
     },
   );
   async function request(path, data, opts) {
@@ -410,8 +466,7 @@ function messenger(user, me) {
         text("h2", t.profile),
         icon("close", () => dialog.close()),
       ),
-      avatar(user.username),
-      text("h3", "@" + user.username),
+      people.dashboard(),
       copy(
         location.origin +
           (["privacy", "terms", "legal", "about", "readyz", "healthz"].includes(
@@ -464,7 +519,7 @@ function messenger(user, me) {
           if (!deletion.input.reportValidity()) return;
           if (
             !confirm(
-              "Удалить аккаунт и всю переписку для обоих участников? Отменить нельзя.",
+              "Удалить аккаунт и всю личную переписку для обоих участников? Исчезнут ваши подарки, публикации, созданные вами группы и каналы со всеми записями. Отменить нельзя.",
             )
           )
             return;
@@ -502,7 +557,8 @@ function messenger(user, me) {
         input.value = "";
       });
     };
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
     load();
   }
   function back() {
@@ -531,10 +587,10 @@ function messenger(user, me) {
                 month: "short",
               });
         line.append(
-          avatar(row.username),
+          people.face(people.find(row.peer_id, row.username)),
           div(
             "summary",
-            text("strong", "@" + row.username),
+            text("strong", people.name(people.find(row.peer_id, row.username))),
             text(
               "span",
               row.blocked
@@ -578,7 +634,7 @@ function messenger(user, me) {
             if (closed || id !== searchId) return;
             search.value = "";
             found.replaceChildren();
-            open({ ...row, username: peer.username });
+            open({ ...row, username: peer.username, peer_id: peer.id });
           } catch (e) {
             err.textContent = errorText(e);
             start.disabled = false;
@@ -594,7 +650,9 @@ function messenger(user, me) {
         );
     }
   };
-  async function refresh() {
+  async function refresh(event) {
+    if (!closed && ["profile.updated", "reconnect"].includes(event?.type))
+      reloadPeople();
     if (closed) return;
     if (busy) {
       again = true;
@@ -604,6 +662,10 @@ function messenger(user, me) {
     try {
       const rows = await request("dialogs");
       if (closed) return;
+      if (initial || rows.some((r) => !chats.some((old) => old.id === r.id)))
+        reloadPeople();
+      if (!initial) people.incoming(rows, chats, active?.id);
+      initial = false;
       chats = rows;
       drawList();
       err.textContent = "";
@@ -629,75 +691,110 @@ function messenger(user, me) {
     const id = row.id,
       path = "dialogs/" + id;
     let peer;
-    const security = button(
-      "Ключи",
-      async () => {
-        const info = alert();
-        const block = chats.find((c) => c.id === id)?.blocked;
-        async function safety(reason) {
-          try {
-            await request(path + "/safety", {
-              block: reason ? true : !block,
-              reason,
-            });
-            dialog.close();
-            refresh();
-          } catch {
-            info.textContent = t.network;
-          }
+    const security = async () => {
+      const shown = peer;
+      const verified =
+        shown && (await verifiedContact(me, shown).catch(() => false));
+      if (active !== current) return;
+      const info = alert();
+      const block = chats.find((c) => c.id === id)?.blocked;
+      async function safety(reason) {
+        try {
+          await request(path + "/safety", {
+            block: reason ? true : !block,
+            reason,
+          });
+          dialog.close();
+          refresh();
+        } catch {
+          info.textContent = t.network;
         }
-        dialog.replaceChildren(
-          div(
-            "top",
-            text("h2", "Защита чата"),
-            icon("close", () => dialog.close()),
-          ),
-          text(
-            "p",
-            "Сравните оба отпечатка с собеседником при встрече или по другому доверенному каналу.",
-          ),
-          text("strong", "@" + user.username),
-          text("code", me.pub.getFingerprint(), "fingerprint"),
-          text("strong", "@" + row.username),
-          text(
-            "code",
-            peer?.pub.getFingerprint() ?? "Ключ не подтверждён",
-            "fingerprint",
-          ),
-          button(
-            block ? "Разблокировать" : "Заблокировать",
-            () => safety(),
-            "secondary",
-          ),
-          text(
-            "small",
-            "Жалоба блокирует пользователя. Передаётся только причина и идентификаторы участников.",
-          ),
-          ...[
-            ["spam", "Спам"],
-            ["fraud", "Мошенничество"],
-            ["abuse", "Травля"],
-          ].map(([reason, label]) =>
-            button("Пожаловаться · " + label, () => safety(reason), "danger"),
-          ),
-          info,
-        );
-        dialog.showModal();
-      },
-      "secondary keycheck",
-    );
+      }
+      dialog.replaceChildren(
+        div(
+          "top",
+          text("h2", "Защита чата"),
+          icon("close", () => dialog.close()),
+        ),
+        text(
+          "p",
+          "Сравните оба отпечатка с собеседником при встрече или по другому доверенному каналу.",
+        ),
+        text("strong", "@" + user.username),
+        text("code", me.pub.getFingerprint(), "fingerprint"),
+        text("strong", "@" + row.username),
+        text(
+          "code",
+          peer?.pub.getFingerprint() ?? "Ключ не подтверждён",
+          "fingerprint",
+        ),
+        shown
+          ? button(
+              verified
+                ? "Ключи сверены на этом устройстве ✓"
+                : "Я сверил оба отпечатка",
+              async (e) => {
+                const btn = e.currentTarget;
+                try {
+                  await verifyContact(me, shown);
+                  btn.disabled = true;
+                  btn.textContent = "Ключи сверены на этом устройстве ✓";
+                } catch {
+                  info.textContent = "Не удалось сохранить отметку";
+                }
+              },
+              "secondary trust-peer",
+            )
+          : null,
+        button(
+          block ? "Разблокировать" : "Заблокировать",
+          () => safety(),
+          "secondary",
+        ),
+        text(
+          "small",
+          "Жалоба блокирует пользователя. Передаётся только причина и идентификаторы участников.",
+        ),
+        ...[
+          ["spam", "Спам"],
+          ["fraud", "Мошенничество"],
+          ["abuse", "Травля"],
+        ].map(([reason, label]) =>
+          button("Пожаловаться · " + label, () => safety(reason), "danger"),
+        ),
+        info,
+      );
+      dialog.showModal();
+    };
     const findInChat = icon(
       "search",
       () => toggleSearch(searchBar.hidden),
       "search-chat",
       t.findText,
     );
+    const person = () => people.find(row.peer_id, row.username);
+    const title = button(
+      "",
+      () => people.person(person(), security),
+      "person-title",
+    );
+    title.setAttribute("aria-label", "Настройки чата @" + row.username);
+    function updateTitle() {
+      const p = person();
+      title.replaceChildren(
+        people.face(p),
+        div(
+          "summary",
+          text("strong", people.name(p)),
+          text("small", p.nickname ? "@" + row.username : "Настройки чата"),
+        ),
+      );
+    }
+    updateTitle();
     const head = div(
       "top",
       icon("back", () => history.back()),
-      avatar(row.username),
-      text("strong", "@" + row.username),
-      security,
+      title,
       findInChat,
     );
     const problem = alert(),
@@ -767,7 +864,10 @@ function messenger(user, me) {
       const hits = query
         ? rows.filter(
             (m) =>
-              !m.failed && m.body.toLocaleLowerCase(t.locale).includes(query),
+              !m.failed &&
+              (m.body + " " + (m.attachment?.name ?? ""))
+                .toLocaleLowerCase(t.locale)
+                .includes(query),
           )
         : [];
       const index = hits.findIndex((m) => m.id === selected);
@@ -839,12 +939,20 @@ function messenger(user, me) {
     input.setAttribute("aria-label", t.message);
     const send = icon("send", null, "primary round");
     send.type = "submit";
-    const form = el("form", { className: "composer" }, input, send);
+    const files = attachPicker({ input, dialog, problem });
+    const form = el(
+      "form",
+      { className: "composer" },
+      files.picker,
+      files.attach,
+      input,
+      send,
+    );
     let rows = [],
       loaded = false,
       reading = 0,
       loading = false;
-    const current = { id, pending, read, sync, problem };
+    const current = { id, updateTitle, pending, read, sync, problem };
     active = current;
     root.classList.add("opened");
     showReply();
@@ -856,6 +964,7 @@ function messenger(user, me) {
       down,
       problem,
       prompt,
+      files.selection,
       form,
     );
     function nearEnd() {
@@ -944,7 +1053,11 @@ function messenger(user, me) {
             refKey(msg.reply.sender, msg.reply.nonce),
           );
           quote = original
-            ? button(excerpt(original.body), () => jumpTo(original), "quoted")
+            ? button(
+                excerpt(original.body || original.attachment?.name || ""),
+                () => jumpTo(original),
+                "quoted",
+              )
             : rows[0].seq > 1
               ? button(
                   t.findOriginal,
@@ -958,13 +1071,15 @@ function messenger(user, me) {
               replies.set(id, {
                 sender: msg.sender_id,
                 nonce: msg.client_message_id,
-                preview: excerpt(msg.body),
+                preview: excerpt(msg.body || msg.attachment?.name || ""),
               });
               showReply();
               input.focus();
             }
           : null;
         const node = bubble(msg, user.id, reply, quote);
+        if (msg.verified && msg.attachment && peer)
+          node.prepend(fileCard(msg, me, peer, request, dialog));
         node.tabIndex = -1;
         if (msg.verified)
           verified.set(refKey(msg.sender_id, msg.client_message_id), msg);
@@ -984,7 +1099,10 @@ function messenger(user, me) {
             div(
               "bubble mine pending",
               item.reply ? text("small", item.reply.preview, "quoted") : null,
-              text("span", item.body),
+              text("span", item.body || item.upload?.file.name),
+              item.upload && !item.busy
+                ? button("Отменить", () => queue.cancel(item), "secondary")
+                : null,
               text("small", item.busy ? t.waiting : (item.reason ?? t.failed)),
               item.busy
                 ? null
@@ -995,6 +1113,7 @@ function messenger(user, me) {
     }
     async function decode(data) {
       for (const row of data) {
+        row.attachment = undefined;
         row.reply = undefined;
         row.verified = false;
         row.failed = false;
@@ -1003,6 +1122,7 @@ function messenger(user, me) {
           if (!peer || row.format !== "openpgp-v1") throw Error();
           const message = await openMessage(me, peer, row);
           row.body = message.body;
+          row.attachment = message.attachment;
           row.reply = message.reply;
           row.verified = true;
         } catch {
@@ -1016,7 +1136,7 @@ function messenger(user, me) {
       if (active !== current) return;
       problem.textContent = "";
       try {
-        peer = await contact(me, id, request);
+        peer = await contact(me, id, request, row.peer_id);
         send.disabled = false;
       } catch (e) {
         if (
@@ -1100,14 +1220,16 @@ function messenger(user, me) {
     };
     form.onsubmit = (e) => {
       e.preventDefault();
-      if (!input.value.trim()) return;
+      const upload = files.get();
+      if (!input.value.trim() && !upload) return;
       if ([...input.value].length > 4000) {
         problem.textContent = t.tooLong;
         return;
       }
       problem.textContent = "";
       if (!peer || send.disabled) return;
-      queue.add(id, input.value, replies.get(id));
+      queue.add(id, input.value, replies.get(id), upload, row.peer_id);
+      files.clear();
       replies.delete(id);
       showReply();
       drafts.delete(id);

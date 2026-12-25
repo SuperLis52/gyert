@@ -1,3 +1,5 @@
+import { mayMessage } from "./profiles.js";
+import { linkAttachment } from "./attachments.js";
 import { validateCipher } from "./keys.js";
 import { transaction } from "./db.js";
 import { check, uuid, username } from "./security.js";
@@ -89,6 +91,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
         : "DELETE FROM blocks WHERE actor=$1 AND peer=$2",
       [actor, peer],
     );
+    events.publish([actor, peer], { type: "profile.updated" });
     return { ok: true };
   });
   const path = root + "/:id/messages";
@@ -111,6 +114,8 @@ export function dialogs(app, { pool, events, limit }, secured) {
       sender = r.user.id;
     limit("send" + sender, 150);
     const nonce = uuid(r.body?.client_message_id);
+    const attachmentId =
+      r.body.attachment_id === undefined ? null : uuid(r.body.attachment_id);
     const body = await validateCipher(r.body.body);
     check(r.body.format === "openpgp-v1");
     const result = await transaction(pool, async (c) => {
@@ -121,6 +126,11 @@ export function dialogs(app, { pool, events, limit }, secured) {
       );
       if (rows.length) {
         check(rows[0].body === body, 409);
+        const files = await c.query(
+          "SELECT id FROM attachments WHERE message_id=$1",
+          [rows[0].id],
+        );
+        check((files.rows[0]?.id ?? null) === attachmentId, 409);
         return { message: rows[0] };
       }
       check(
@@ -132,6 +142,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
         ).rows.length,
         403,
       );
+      check(await mayMessage(c, sender, peer), 403);
       const next = await c.query(
         "UPDATE dialogs SET last_seq=last_seq+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING last_seq",
         [id],
@@ -141,6 +152,15 @@ export function dialogs(app, { pool, events, limit }, secured) {
     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
         [id, sender, nonce, next.rows[0].last_seq, "openpgp-v1", body],
       );
+      if (attachmentId)
+        await linkAttachment(
+          c,
+          id,
+          sender,
+          nonce,
+          attachmentId,
+          saved.rows[0].id,
+        );
       return { peer, message: saved.rows[0] };
     });
     if (result.peer)

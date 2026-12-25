@@ -1,0 +1,85 @@
+.rooms,
+.room-feed,
+.room-results,
+.room-row,
+.room-post {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rooms .top h2 {
+  flex: 1;
+  font-size: 1.04rem;
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow: auto;
+}
+.room-controls,
+.room-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.room-controls > button {
+  flex: 1;
+  line-height: 1.2;
+}
+.room-controls textarea {
+  flex: 2 1 124px;
+}
+.room-feed,
+.room-results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 41dvh;
+}
+.room-feed {
+  min-height: 18dvh;
+}
+.room-row,
+.room-post {
+  text-align: left;
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 16px;
+  flex-shrink: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.room-row:hover {
+  background: var(--tint);
+}
+.room-post p {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.room-tools small {
+  margin-right: auto;
+}
+.room-link {
+  color: var(--accent);
+  font-size: 0.8rem;
+  min-height: 34px;
+  padding: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .room-post,
+  .room-row {
+    animation: roomIn 0.22s ease-out;
+  }
+  .room-row {
+    transition:
+      background 0.18s,
+      transform 0.2s;
+  }
+  .room-row:active {
+    transform: scale(0.97);
+  }
+  @keyframes roomIn {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+}

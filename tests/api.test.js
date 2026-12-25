@@ -1,3 +1,7 @@
+import { testRooms } from "./rooms.js";
+import { testGifts } from "./gifts.js";
+import { testProfiles } from "./profiles.js";
+import { testAttachments } from "./attachments.js";
 import "fake-indexeddb/auto";
 import {
   identity,
@@ -55,7 +59,7 @@ async function database() {
   };
 }
 
-test("closed alpha contract", { timeout: 90000 }, async (t) => {
+test("closed alpha contract", { timeout: 150000 }, async (t) => {
   const pool = await database();
   const host = "alpha.invalid",
     origin = "https://" + host;
@@ -188,6 +192,11 @@ test("closed alpha contract", { timeout: 90000 }, async (t) => {
     );
   const alice = await setup(a),
     bob = await setup(b);
+  const fixtures = { t, api, pool, a, b, c, chat, alice, bob };
+  await testProfiles(fixtures);
+  await testAttachments(fixtures);
+  await testRooms(fixtures);
+  await testGifts(fixtures);
   const toBob = { chat: chat.slice(8), peer: b.data.id, pub: bob.pub };
   const toAlice = { chat: chat.slice(8), peer: a.data.id, pub: alice.pub };
   const message = (body) => ({

@@ -1,0 +1,232 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mayMessage } from "../services/api/profiles.js";
+import { protectPortrait, readPortrait, seal } from "../apps/client/vault.js";
+
+// A single black pixel encoded by canvas.toDataURL("image/jpeg", .65).
+const photo =
+  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX/2wBDAQwNDREPESESEiFFLicuRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUX/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJEAD//Z";
+const defaults = {
+  nickname: "",
+  bio: "",
+  avatar: null,
+  visibility: "contacts",
+  allow_messages: "everyone",
+  notify: "all",
+};
+
+export async function testProfiles({
+  t,
+  api,
+  pool,
+  a,
+  b,
+  c,
+  chat,
+  alice,
+  bob,
+}) {
+  const one = async (viewer, person) =>
+    (await api("profiles/" + person.data.id, viewer.cookie)).data;
+  const list = async (viewer, route = "contacts") =>
+    (await api(route, viewer.cookie)).data;
+  const remove = async (owner, peer) =>
+    api("contacts/" + peer.data.id, owner.cookie, {}, 200, {}, "DELETE");
+  const save = async (owner, peer, private_avatar, status = 200) =>
+    api(
+      "contacts",
+      owner.cookie,
+      { peer_id: peer.data.id, private_avatar },
+      status,
+    );
+  const edit = async (patch, status = 200) =>
+    (await api("profile", a.cookie, patch, status)).data;
+  const shown = {
+    nickname: "Алиса 👩🏻‍💻",
+    bio: "Первая строка\nВторая строка",
+    avatar: photo,
+  };
+  const hidden = { nickname: "", bio: "", avatar: null };
+  await t.test(
+    "profile settings are authenticated, validated and survive partial updates",
+    async () => {
+      for (const route of [
+        "profile",
+        "profiles/" + a.data.id,
+        "contacts",
+        "directory",
+      ])
+        await api(route, "", null, 401);
+      await api("profile", "", { nickname: "Other" }, 401);
+      await api("contacts", "", { peer_id: a.data.id }, 401);
+      await api("profiles/" + randomUUID(), a.cookie, null, 404);
+      assert.deepEqual(await list(a, "profile"), { ...a.data, ...defaults });
+      for (const invalid of [
+        {},
+        { username: "other" },
+        { nickname: "a".repeat(49) },
+        { bio: "b".repeat(161) },
+        { nickname: "a\u202eb" },
+        { avatar: "data:image/svg+xml,<svg/>" },
+        { avatar: "data:image/jpeg;base64,/9j/AAAA/9k=" },
+        { visibility: "all" },
+        { allow_messages: "friends" },
+        { notify: true },
+      ])
+        await edit(invalid, 400);
+      await edit(
+        {
+          avatar:
+            "data:image/jpeg;base64," + Buffer.alloc(65537).toString("base64"),
+        },
+        413,
+      );
+      await edit({ ...shown, nickname: "  " + shown.nickname + "  " });
+      await edit({ notify: "contacts", allow_messages: "contacts" });
+      assert.deepEqual(await list(a, "profile"), {
+        ...a.data,
+        ...defaults,
+        ...shown,
+        notify: "contacts",
+        allow_messages: "contacts",
+      });
+      assert.deepEqual(await one(b, a), {
+        ...a.data,
+        ...hidden,
+        contact: false,
+      });
+      assert.deepEqual(await list(b, "directory"), [
+        { ...a.data, ...hidden, contact: false, private_avatar: null },
+      ]);
+      assert.deepEqual(await list(c, "directory"), []);
+    },
+  );
+
+  await t.test(
+    "visibility and messaging permission follow the profile owner's contacts",
+    async () => {
+      await save(a, a, undefined, 400);
+      await save(b, a);
+      assert.deepEqual(await one(b, a), {
+        ...a.data,
+        ...hidden,
+        contact: true,
+      });
+      assert.equal(await mayMessage(pool, b.data.id, a.data.id), false);
+      assert.equal(await mayMessage(pool, a.data.id, b.data.id), true);
+      await save(a, b);
+      assert.deepEqual(await one(b, a), { ...a.data, ...shown, contact: true });
+      assert.deepEqual(await one(c, a), {
+        ...a.data,
+        ...hidden,
+        contact: false,
+      });
+      assert.equal(await mayMessage(pool, b.data.id, a.data.id), true);
+      await edit({ visibility: "nobody" });
+      assert.deepEqual(await one(b, a), {
+        ...a.data,
+        ...hidden,
+        contact: true,
+      });
+      await edit({ visibility: "everyone" });
+      assert.deepEqual(await one(c, a), {
+        ...a.data,
+        ...shown,
+        contact: false,
+      });
+      await api("profile", b.cookie, {
+        nickname: "Боб",
+        visibility: "everyone",
+      });
+      await api(chat + "/safety", a.cookie, { block: true });
+      assert.deepEqual(await one(a, b), {
+        ...b.data,
+        ...hidden,
+        contact: true,
+      });
+      assert.deepEqual(await one(b, a), {
+        ...a.data,
+        ...hidden,
+        contact: true,
+      });
+      assert.equal(await mayMessage(pool, b.data.id, a.data.id), false);
+      assert.equal(await mayMessage(pool, a.data.id, b.data.id), false);
+      await api(chat + "/safety", a.cookie, { block: false });
+      await edit({ visibility: "contacts" });
+      await remove(a, b);
+      assert.deepEqual(await one(b, a), {
+        ...a.data,
+        ...hidden,
+        contact: true,
+      });
+      assert.equal(await mayMessage(pool, b.data.id, a.data.id), false);
+    },
+  );
+
+  await t.test(
+    "private portraits are encrypted only to the viewer and scoped to their address book",
+    async () => {
+      const portrait = await protectPortrait(alice, b.data.id, photo);
+      const wrong = await protectPortrait(bob, a.data.id, photo);
+      const shared = await seal(
+        alice,
+        { chat: chat.slice(8), peer: b.data.id, pub: bob.pub },
+        randomUUID(),
+        photo,
+      );
+      for (const invalid of [photo, wrong, shared, "x".repeat(130001)])
+        await save(a, b, invalid, 400);
+      await save(a, b, portrait);
+      await save(a, b);
+      const [entry] = await list(a);
+      assert.equal(entry.private_avatar, portrait);
+      assert.equal(
+        await readPortrait(alice, b.data.id, entry.private_avatar),
+        photo,
+      );
+      await assert.rejects(readPortrait(alice, c.data.id, portrait));
+      await assert.rejects(readPortrait(bob, a.data.id, portrait));
+      assert.deepEqual(await list(a, "directory"), [entry]);
+      assert.equal((await list(b))[0].private_avatar, null);
+      assert.equal((await list(b, "directory"))[0].private_avatar, null);
+      assert.equal(Object.hasOwn(await one(a, b), "private_avatar"), false);
+      assert.equal(Object.hasOwn(await one(c, b), "private_avatar"), false);
+      await save(a, b, null);
+      assert.equal((await list(a))[0].private_avatar, null);
+      await remove(a, b);
+      await remove(b, a);
+      await edit(defaults);
+      await api("profile", b.cookie, defaults);
+    },
+  );
+
+  await t.test(
+    "contact import accepts exact usernames, deduplicates and never imports numbers",
+    async () => {
+      const batch = async (usernames, status = 200) =>
+        (await api("contacts/import", a.cookie, { usernames }, status)).data;
+      await batch(["+79000000000", "@third3"], 400);
+      assert.deepEqual(await batch(["third"]), { added: 0 });
+      await batch(Array(31).fill("@third3"), 400);
+      await api(
+        "contacts/import",
+        a.cookie,
+        { usernames: ["third3"], phones: ["12345"] },
+        400,
+      );
+      assert.deepEqual(await list(a), []);
+      assert.deepEqual(
+        await batch(["@THIRD3", "third3", "alpha1", "unknown42"]),
+        { added: 1 },
+      );
+      assert.deepEqual(await batch(["third3"]), { added: 0 });
+      assert.deepEqual(
+        (await list(a, "directory")).map((p) => p.id),
+        [b.data.id, c.data.id],
+      );
+      assert.deepEqual(await list(c, "directory"), []);
+      await remove(a, c);
+      assert.deepEqual(await list(a), []);
+    },
+  );
+}

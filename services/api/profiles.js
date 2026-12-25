@@ -1,0 +1,354 @@
+import { readKey, readMessage } from "openpgp";
+import { check, username, uuid } from "./security.js";
+import { transaction } from "./db.js";
+
+const fields = [
+  "nickname",
+  "bio",
+  "avatar",
+  "visibility",
+  "allow_messages",
+  "notify",
+];
+const changed = { type: "profile.updated" };
+const jpeg = "data:image/jpeg;base64,";
+const profileOptions = {
+  visibility: ["everyone", "contacts", "nobody"],
+  allow_messages: ["everyone", "contacts"],
+  notify: ["all", "contacts", "none"],
+};
+
+function payload(body, allowed) {
+  check(body && typeof body === "object" && !Array.isArray(body));
+  const keys = Object.keys(body);
+  check(keys.length && keys.every((k) => allowed.includes(k)));
+  return body;
+}
+
+function cleanText(value, max, multiline = false) {
+  check(typeof value === "string" && value.isWellFormed());
+  const text = value.normalize("NFC").trim();
+  check(
+    [...text].length <= max &&
+      !/[\p{Cc}\p{Bidi_Control}]/u.test(
+        multiline ? text.replaceAll("\n", "") : text,
+      ),
+  );
+  return text;
+}
+
+// The client renders the crop into a fresh JPEG. Accept only bounded frames,
+// never an arbitrary data URL, a filename, an external URL or SVG.
+function avatar(value) {
+  if (value === null) return null;
+  check(typeof value === "string" && value.startsWith(jpeg));
+  const encoded = value.slice(jpeg.length);
+  const bytes = Buffer.from(encoded, "base64");
+  check(bytes.length <= 65536, 413);
+  check(
+    bytes.length >= 16 &&
+      bytes.toString("base64") === encoded &&
+      bytes.readUInt16BE() === 0xffd8 &&
+      bytes.readUInt16BE(bytes.length - 2) === 0xffd9,
+  );
+  let frame = false;
+  for (let at = 2; at + 4 < bytes.length - 2;) {
+    check(bytes[at] === 255);
+    const marker = bytes[at + 1];
+    const length = bytes.readUInt16BE(at + 2);
+    check(length >= 2 && at + length + 2 < bytes.length - 2);
+    if (marker === 0xda) {
+      check(frame && length >= 8);
+      return value;
+    }
+    if (marker === 0xc0 || marker === 0xc2) {
+      check(!frame && length >= 11 && bytes[at + 4] === 8);
+      const h = bytes.readUInt16BE(at + 5),
+        w = bytes.readUInt16BE(at + 7);
+      check(h > 0 && h <= 1024 && w > 0 && w <= 1024);
+      frame = true;
+    } else {
+      // Quantization, Huffman, restart interval, JFIF and ICC. No EXIF or comments.
+      check([0xdb, 0xc4, 0xdd, 0xe0, 0xe2, 0xee].includes(marker));
+    }
+    at += 2 + length;
+  }
+  check(false);
+}
+
+async function privateAvatar(pool, owner, value) {
+  if (value === null || value === undefined) return;
+  check(
+    typeof value === "string" &&
+      value.length >= 200 &&
+      value.length <= 130000 &&
+      /^[\x20-\x7e\r\n]+$/.test(value),
+  );
+  check(
+    value.startsWith("-----BEGIN PGP MESSAGE-----") &&
+      value.trimEnd().endsWith("-----END PGP MESSAGE-----"),
+  );
+  const { rows } = await pool.query(
+    "SELECT armor FROM public_keys WHERE user_id=$1",
+    [owner],
+  );
+  check(rows.length, 409);
+  try {
+    const message = await readMessage({ armoredMessage: value });
+    const ids = message.getEncryptionKeyIDs();
+    check(
+      ids.length === 1 &&
+        message.packets.length === 2 &&
+        message.packets[1].constructor.tag === 18,
+    );
+    const pub = await readKey({ armoredKey: rows[0].armor });
+    const key = await pub.getEncryptionKey();
+    check(key.getKeyID().equals(ids[0]));
+  } catch {
+    check(false);
+  }
+}
+
+async function own(c, id) {
+  const { rows } = await c.query(
+    `
+    SELECT u.id,u.username,coalesce(p.nickname,'') nickname,coalesce(p.bio,'') bio,
+      p.avatar,coalesce(p.visibility,'contacts') visibility,
+      coalesce(p.allow_messages,'everyone') allow_messages,coalesce(p.notify,'all') notify
+    FROM users u JOIN identities i ON i.user_id=u.id
+    LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id=$1`,
+    [id],
+  );
+  check(rows.length, 401);
+  return rows[0];
+}
+
+// Only the profile owner's choice to add the viewer can grant contacts-only
+// access. The viewer's own address book is used independently for local overrides.
+async function directory(pool, viewer, scope, id) {
+  const single = scope === "single";
+  const where = single
+    ? "u.id=$2"
+    : scope === "contacts"
+      ? "book.peer IS NOT NULL"
+      : "(book.peer IS NOT NULL OR EXISTS (SELECT 1 FROM members WHERE user_id=$1 AND peer_id=u.id))";
+  const { rows } = await pool.query(
+    `
+    SELECT u.id,u.username,coalesce(p.nickname,'') nickname,coalesce(p.bio,'') bio,p.avatar,
+        book.peer IS NOT NULL AS contact ${single ? "" : ",book.private_avatar"}
+    FROM users u JOIN identities i ON i.user_id=u.id
+    LEFT JOIN contacts book ON book.owner=$1 AND book.peer=u.id
+    LEFT JOIN profiles p ON p.user_id=u.id
+      AND (p.user_id=$1 OR p.visibility='everyone' OR
+        (p.visibility='contacts' AND EXISTS (SELECT 1 FROM contacts WHERE owner=u.id AND peer=$1)))
+      AND NOT EXISTS (SELECT 1 FROM blocks WHERE (actor=$1 AND peer=u.id) OR (actor=u.id AND peer=$1))
+    WHERE ${where}
+    ORDER BY u.username`,
+    single ? [viewer, id] : [viewer],
+  );
+  return rows;
+}
+
+// Called inside the message transaction after the idempotency check.
+export async function mayMessage(c, sender, peer) {
+  const { rows } = await c.query(
+    `
+    SELECT 1 FROM identities i LEFT JOIN profiles p ON p.user_id=i.user_id
+    WHERE i.user_id=$2 AND $1<>$2
+      AND (coalesce(p.allow_messages,'everyone')='everyone' OR
+        EXISTS (SELECT 1 FROM contacts WHERE owner=$2 AND peer=$1))
+      AND NOT EXISTS (SELECT 1 FROM blocks WHERE (actor=$1 AND peer=$2) OR (actor=$2 AND peer=$1))`,
+    [sender, peer],
+  );
+  return rows.length === 1;
+}
+
+export async function removeProfiles(c, user) {
+  await c.query("DELETE FROM contacts WHERE owner=$1 OR peer=$1", [user]);
+  await c.query("DELETE FROM profiles WHERE user_id=$1", [user]);
+}
+
+// Serialize patches and quota checks for one owner while allowing concurrent
+// references from another account. Never recreate rows after account removal.
+async function locked(pool, owner, fn) {
+  return transaction(pool, async (c) => {
+    const { rows } = await c.query(
+      "SELECT user_id FROM identities WHERE user_id=$1 FOR NO KEY UPDATE",
+      [owner],
+    );
+    check(rows.length, 401);
+    return fn(c);
+  });
+}
+
+export function profiles(app, { pool, events, limit }, secured) {
+  const profile = "/api/v1/profile",
+    contacts = "/api/v1/contacts";
+
+  // Notify only viewers whose directory could have changed, including when
+  // the old permission has just been withdrawn. Never broadcast profile data.
+  async function notify(owner, { visibility = [], peers = [] } = {}) {
+    const viewers = [owner];
+    if (peers.length || visibility.some((v) => v !== "nobody")) {
+      const { rows } = await pool.query(
+        `
+        SELECT v.id FROM (
+          SELECT peer_id AS id FROM members WHERE user_id=$1
+          UNION SELECT owner FROM contacts WHERE peer=$1
+        ) v
+        WHERE NOT EXISTS (SELECT 1 FROM blocks WHERE
+          (actor=$1 AND peer=v.id) OR (actor=v.id AND peer=$1))
+          AND ($2 OR ($3 AND EXISTS (SELECT 1 FROM contacts WHERE owner=$1 AND peer=v.id))
+            OR (v.id=ANY($4::uuid[]) AND
+              coalesce((SELECT visibility FROM profiles WHERE user_id=$1),'contacts')='contacts'))`,
+        [
+          owner,
+          visibility.includes("everyone"),
+          visibility.includes("contacts"),
+          peers,
+        ],
+      );
+      viewers.push(...rows.map((row) => row.id));
+    }
+    events.publish(viewers, changed);
+  }
+
+  app.get(profile, secured, (r) => own(pool, r.user.id));
+  app.post(profile, { ...secured, bodyLimit: 96000 }, async (r) => {
+    const owner = r.user.id;
+    limit("profile:" + owner, 24);
+    const patch = payload(r.body, fields);
+    if (Object.hasOwn(patch, "nickname"))
+      patch.nickname = cleanText(patch.nickname, 48);
+    if (Object.hasOwn(patch, "bio"))
+      patch.bio = cleanText(patch.bio, 160, true);
+    if (Object.hasOwn(patch, "avatar")) patch.avatar = avatar(patch.avatar);
+    for (const [key, allowed] of Object.entries(profileOptions))
+      if (Object.hasOwn(patch, key)) check(allowed.includes(patch[key]));
+    const { mine, visibility } = await locked(pool, owner, async (c) => {
+      const previous = await own(c, owner);
+      const value = { ...previous, ...patch };
+      await c.query(
+        `
+        INSERT INTO profiles(user_id,nickname,bio,avatar,visibility,allow_messages,notify)
+        VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT(user_id) DO UPDATE SET nickname=excluded.nickname,bio=excluded.bio,
+          avatar=excluded.avatar,visibility=excluded.visibility,
+          allow_messages=excluded.allow_messages,notify=excluded.notify`,
+        [owner, ...fields.map((key) => value[key])],
+      );
+      const changedProfile = ["nickname", "bio", "avatar", "visibility"].some(
+        (key) => previous[key] !== value[key],
+      );
+      return {
+        mine: value,
+        visibility: changedProfile
+          ? [previous.visibility, value.visibility]
+          : [],
+      };
+    });
+    await notify(owner, { visibility });
+    return mine;
+  });
+  app.get("/api/v1/profiles/:id", secured, async (r) => {
+    limit("profiles:" + r.user.id, 90);
+    const [person] = await directory(
+      pool,
+      r.user.id,
+      "single",
+      uuid(r.params.id),
+    );
+    check(person, 404);
+    return person;
+  });
+  app.get(contacts, secured, (r) => directory(pool, r.user.id, "contacts"));
+  app.get("/api/v1/directory", secured, (r) =>
+    directory(pool, r.user.id, "directory"),
+  );
+
+  app.post(contacts, { ...secured, bodyLimit: 140000 }, async (r) => {
+    const owner = r.user.id;
+    limit("contact:" + owner, 45);
+    const body = payload(r.body, ["peer_id", "private_avatar"]);
+    const peer = uuid(body.peer_id);
+    check(peer !== owner);
+    const value = body.private_avatar;
+    await privateAvatar(pool, owner, value);
+    const added = await locked(pool, owner, async (c) => {
+      const { rows } = await c.query(
+        `
+        SELECT EXISTS(SELECT 1 FROM contacts WHERE owner=$1 AND peer=$2) AS saved,
+        EXISTS(SELECT 1 FROM blocks WHERE (actor=$1 AND peer=$2) OR (actor=$2 AND peer=$1)) AS blocked
+        FROM identities WHERE user_id=$2 FOR KEY SHARE`,
+        [owner, peer],
+      );
+      check(rows.length, 404);
+      check(!rows[0].blocked || rows[0].saved, 403);
+      if (value) {
+        const {
+          rows: [size],
+        } = await c.query(
+          "SELECT coalesce(sum(octet_length(private_avatar)),0) AS bytes FROM contacts WHERE owner=$1 AND peer<>$2",
+          [owner, peer],
+        );
+        check(Number(size.bytes) + value.length <= 2 * 1024 * 1024, 413);
+      }
+      await c.query(
+        `
+        INSERT INTO contacts(owner,peer,private_avatar) VALUES($1,$2,$3)
+        ON CONFLICT(owner,peer) DO UPDATE SET private_avatar=
+          CASE WHEN $4 THEN excluded.private_avatar ELSE contacts.private_avatar END`,
+        [owner, peer, value ?? null, value !== undefined],
+      );
+      return !rows[0].saved;
+    });
+    await notify(owner, { peers: added ? [peer] : [] });
+    return { ok: true };
+  });
+  app.delete(contacts + "/:id", secured, async (r) => {
+    const owner = r.user.id,
+      peer = uuid(r.params.id);
+    limit("contact:" + owner, 45);
+    const { rows } = await locked(pool, owner, (c) =>
+      c.query(
+        "DELETE FROM contacts WHERE owner=$1 AND peer=$2 RETURNING peer",
+        [owner, peer],
+      ),
+    );
+    if (rows.length) await notify(owner, { peers: [peer] });
+    return { ok: true };
+  });
+
+  app.post(contacts + "/import", secured, async (r) => {
+    const owner = r.user.id;
+    limit("import:" + owner, 6);
+    const { usernames } = payload(r.body, ["usernames"]);
+    check(
+      Array.isArray(usernames) &&
+        usernames.length > 0 &&
+        usernames.length <= 30,
+    );
+    const names = [
+      ...new Set(
+        usernames.map((name) => {
+          check(typeof name === "string");
+          return username(name.replace(/^@/, ""));
+        }),
+      ),
+    ];
+    const { rows } = await locked(pool, owner, (c) =>
+      c.query(
+        `
+      INSERT INTO contacts(owner,peer)
+      SELECT $1,u.id FROM users u JOIN identities i ON i.user_id=u.id
+      WHERE u.username=ANY($2::text[]) AND u.id<>$1
+        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (actor=$1 AND peer=u.id) OR (actor=u.id AND peer=$1))
+      ON CONFLICT(owner,peer) DO NOTHING RETURNING peer`,
+        [owner, names],
+      ),
+    );
+    if (rows.length)
+      await notify(owner, { peers: rows.map((row) => row.peer) });
+    return { added: rows.length };
+  });
+}

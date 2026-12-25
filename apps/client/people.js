@@ -1,0 +1,613 @@
+import { t, errorText } from "./ru.js";
+import { el, div, text, avatar, button, icon } from "./ui.js";
+import { makePortrait } from "./media.js";
+import { validPortrait, readPortrait, protectPortrait } from "./vault.js";
+
+// Never match a substring of a telephone number, email or third-party URL.
+export function parseNames(raw) {
+  const result = new Set();
+  const card = /^BEGIN:VCARD\s*$/im.test(raw);
+  for (const line of raw.split(/\r?\n/)) {
+    let value = line.trim();
+    if (card) {
+      if (
+        !/^(?:X-GYERT:|IMPP:gyert:|URL:https:\/\/gyert\.onrender\.com\/)/i.test(
+          value,
+        )
+      )
+        continue;
+      value = value.replace(/^(?:X-GYERT:|IMPP:gyert:|URL:)/i, "");
+    }
+    for (const token of card ? [value] : value.split(/[\s,;]+/)) {
+      const match =
+        /^(?:@?|https:\/\/gyert\.onrender\.com\/(?:u\/)?)([a-z][a-z0-9]{4,31})$/i.exec(
+          token,
+        );
+      if (match) result.add(match[1].toLowerCase());
+    }
+  }
+  return [...result];
+}
+
+export function createPeople({
+  user,
+  me,
+  request,
+  dialog,
+  changed,
+  openPeer,
+  settings,
+}) {
+  let self = { ...user },
+    book = new Map(),
+    ready = false,
+    loading = null,
+    again = false,
+    summary,
+    toast,
+    refreshView;
+  const deviceKey = "notify:" + user.id;
+  const mine = () => self;
+  const find = (id, username) => book.get(id) || { id, username };
+  const name = (p) => p.nickname || "@" + p.username;
+  function face(p) {
+    const src = p.ownPhoto || p.avatar;
+    return validPortrait(src)
+      ? el("img", { src, alt: "", className: "avatar" })
+      : avatar(p.nickname || p.username);
+  }
+  function identity(p) {
+    return div(
+      "profile-heading",
+      face(p),
+      div(
+        "profile-name",
+        text("strong", name(p)),
+        p.nickname ? text("small", "@" + p.username) : null,
+      ),
+      p.bio ? text("p", p.bio) : null,
+    );
+  }
+  async function refresh() {
+    do {
+      again = false;
+      const [profile, rows] = await Promise.all([
+        request("profile"),
+        request("directory"),
+      ]);
+      const contacts = new Map();
+      for (const p of rows) {
+        if (p.private_avatar) {
+          const old = book.get(p.id);
+          try {
+            p.ownPhoto =
+              old?.private_avatar === p.private_avatar
+                ? old.ownPhoto
+                : await readPortrait(me, p.id, p.private_avatar);
+          } catch {
+            /* Ignore an invalid override, preserving the public avatar. */
+          }
+        }
+        contacts.set(p.id, p);
+      }
+      self = profile;
+      book = contacts;
+      ready = true;
+      if (summary?.isConnected) summary.replaceChildren(identity(self));
+      if (dialog.open) refreshView?.();
+      changed();
+    } while (again);
+  }
+  function load() {
+    if (loading) again = true;
+    else
+      loading = refresh().finally(() => {
+        loading = null;
+      });
+    return loading;
+  }
+  function action(label, fn, cls = "secondary") {
+    return button(
+      label,
+      async (e) => {
+        const node = e.currentTarget,
+          problem = dialog.querySelector(".people-error");
+        if (problem) problem.textContent = "";
+        node.disabled = true;
+        try {
+          await fn(node);
+        } catch (error) {
+          if (problem)
+            problem.textContent =
+              error.status === 413 ? t.pictureQuota : errorText(error);
+        } finally {
+          node.disabled = false;
+        }
+      },
+      cls,
+    );
+  }
+  function view(title, back, ...children) {
+    const problem = el("div", {
+      role: "alert",
+      className: "people-error error",
+    });
+    const heading = el("h2", { tabIndex: -1 }, title);
+    refreshView = null;
+    dialog.replaceChildren(
+      div(
+        "top people-top",
+        back ? icon("back", () => back(), "icon", "Назад") : null,
+        heading,
+        icon("close", () => dialog.close()),
+      ),
+      ...children.filter((c) => c != null),
+      problem,
+    );
+    if (!dialog.open) dialog.showModal();
+    heading.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
+    return problem;
+  }
+  function dashboard() {
+    summary = div("profile-summary", identity(self));
+    const sections = [
+      ["profile", t.myData, () => edit(), "edit-profile"],
+      ["contacts", t.contacts, () => contacts(), "edit-contacts"],
+      ["privacy", t.privacy, () => preferences(false), "edit-privacy"],
+      [
+        "notifications",
+        t.notifications,
+        () => preferences(true),
+        "edit-notifications",
+      ],
+    ];
+    return div(
+      "people-menu",
+      summary,
+      ...sections.map(([key, label, fn, cls]) => {
+        const btn = icon(
+          key,
+          async () => {
+            if (!ready) {
+              try {
+                await load();
+              } catch (e) {
+                summary.textContent = errorText(e);
+                return;
+              }
+            }
+            if (btn.isConnected && dialog.open) fn();
+          },
+          "people-link " + cls,
+          label,
+        );
+        btn.append(text("span", label), text("span", "›"));
+        return btn;
+      }),
+    );
+  }
+  async function patch(previous, values) {
+    const changes = Object.fromEntries(
+      Object.entries(values).filter(([k, v]) => previous[k] !== v),
+    );
+    if (Object.keys(changes).length) {
+      await request("profile", changes);
+      await load();
+    }
+  }
+  function edit(peer, back = settings) {
+    const p = peer || self,
+      original = peer ? p.ownPhoto : p.avatar;
+    let photo = original;
+    const picture = div("portrait-preview", face(p));
+    const picker = el("input", {
+      type: "file",
+      className: "photo-input",
+      hidden: true,
+      accept: "image/jpeg,image/png,image/webp",
+    });
+    const choose = button(t.choosePhoto, () => picker.click(), "secondary");
+    const nickname = el("input", {
+      name: "nickname",
+      value: p.nickname || "",
+      maxLength: 48,
+      placeholder: "@" + p.username,
+    });
+    const bio = el("textarea", {
+      name: "bio",
+      rows: 3,
+      maxLength: 160,
+      value: p.bio || "",
+    });
+    const remove = button(
+      peer ? t.removePrivate : t.removePhoto,
+      () => {
+        photo = null;
+        preview();
+      },
+      "danger",
+    );
+    remove.hidden = !(original || peer?.private_avatar);
+    function preview() {
+      picture.replaceChildren(
+        face({
+          ...p,
+          ownPhoto: null,
+          avatar: photo || (peer ? p.avatar : null),
+        }),
+      );
+      remove.hidden = !photo;
+    }
+    const save = action(
+      t.save,
+      async (btn) => {
+        if (peer) {
+          const private_avatar = photo
+            ? await protectPortrait(me, p.id, photo)
+            : null;
+          await request("contacts", { peer_id: p.id, private_avatar });
+          await load();
+        } else
+          await patch(p, {
+            avatar: photo,
+            nickname: nickname.value,
+            bio: bio.value,
+          });
+        if (btn.isConnected && dialog.open) back();
+      },
+      "primary save-profile",
+    );
+    const problem = view(
+      peer ? t.profileOnly : t.myData,
+      back,
+      picture,
+      picker,
+      choose,
+      remove,
+      text("small", t.pictureHint),
+      ...(peer
+        ? [
+            text("p", t.privateNote),
+            !p.contact
+              ? text("small", "При сохранении собеседник добавится в контакты.")
+              : null,
+          ]
+        : [
+            el("label", {}, t.nickname, nickname, text("small", t.profileHint)),
+            el("label", {}, t.bio, bio),
+          ]),
+      save,
+    );
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      problem.textContent = "";
+      picker.value = "";
+      save.disabled = choose.disabled = remove.disabled = true;
+      try {
+        photo = await makePortrait(file);
+        preview();
+      } catch {
+        problem.textContent = t.pictureError;
+      } finally {
+        save.disabled = choose.disabled = remove.disabled = false;
+      }
+    };
+  }
+  const deviceEnabled = () => {
+    try {
+      return (
+        localStorage.getItem(deviceKey) === "yes" &&
+        Notification.permission === "granted"
+      );
+    } catch {
+      return false;
+    }
+  };
+  function preferences(notify) {
+    const p = self,
+      inputs = [];
+    function options(key, label, values) {
+      const select = el(
+        "select",
+        { name: key },
+        ...values.map(([value, caption]) =>
+          el("option", { value, selected: value === p[key] }, caption),
+        ),
+      );
+      inputs.push(select);
+      return el("label", { className: "people-select" }, label, select);
+    }
+    const device = el("input", {
+      type: "checkbox",
+      checked: deviceEnabled(),
+      role: "switch",
+    });
+    const warning = text("small", "", "error");
+    device.onchange = async () => {
+      warning.textContent = "";
+      device.disabled = true;
+      try {
+        if (
+          device.checked &&
+          (await Notification.requestPermission()) !== "granted"
+        )
+          throw Error();
+        localStorage.setItem(deviceKey, device.checked ? "yes" : "no");
+      } catch {
+        device.checked = deviceEnabled();
+        warning.textContent = t.browserUnavailable;
+      } finally {
+        device.disabled = false;
+      }
+    };
+    const audience = [
+      ["everyone", t.everyone],
+      ["contacts", t.onlyPeople],
+    ];
+    const fields = notify
+      ? [
+          options("notify", t.notifyFor, [
+            ["all", t.everyone],
+            ["contacts", t.onlyPeople],
+            ["none", t.nobody],
+          ]),
+          "Notification" in window
+            ? el(
+                "label",
+                { className: "people-switch" },
+                t.deviceNotify,
+                device,
+              )
+            : text("small", t.browserUnavailable),
+          warning,
+          text("small", t.notifyNote),
+        ]
+      : [
+          options("visibility", t.visibleTo, [
+            ...audience,
+            ["nobody", t.nobody],
+          ]),
+          options("allow_messages", t.allowedFrom, audience),
+          text("small", t.privacyNote),
+        ];
+    view(
+      notify ? t.notifications : t.privacy,
+      settings,
+      ...fields,
+      action(
+        t.save,
+        async (btn) => {
+          await patch(
+            p,
+            Object.fromEntries(
+              inputs.map((input) => [input.name, input.value]),
+            ),
+          );
+          if (btn.isConnected && dialog.open) settings();
+        },
+        "primary save-profile",
+      ),
+    );
+  }
+  function person(peer, verifyCallback) {
+    const p = find(peer.id, peer.username);
+    const again = () => person(peer, verifyCallback);
+    const toggle = action(
+      p.contact ? t.eraseContact : t.addContact,
+      async (btn) => {
+        if (p.contact) {
+          if (!window.confirm(t.removePerson)) return;
+          await request("contacts/" + p.id, {}, { method: "DELETE" });
+        } else await request("contacts", { peer_id: p.id });
+        await load();
+        if (btn.isConnected && dialog.open) again();
+      },
+      p.contact ? "danger remove-contact" : "secondary add-contact",
+    );
+    view(
+      verifyCallback ? "Настройки чата" : "Профиль",
+      verifyCallback ? null : contacts,
+      identity(p),
+      p.ownPhoto ? text("small", t.profileOnly) : null,
+      verifyCallback
+        ? button(
+            "Сверить ключи",
+            () => {
+              dialog.close();
+              verifyCallback();
+            },
+            "secondary verify-key",
+          )
+        : action(
+            t.goChat,
+            async (btn) => {
+              await openPeer(p);
+              if (btn.isConnected) dialog.close();
+            },
+            "primary",
+          ),
+      toggle,
+      button(
+        p.private_avatar ? t.changePrivate : t.usePrivate,
+        () => edit(p, again),
+        "secondary private-photo",
+      ),
+    );
+  }
+  function contacts(message = "") {
+    const input = el("input", {
+      type: "search",
+      placeholder: "Ник или @имя",
+      ariaLabel: t.contacts,
+    });
+    const list = div("people-list");
+    const render = () => {
+      const query = input.value.trim().toLowerCase();
+      const matches = [...book.values()]
+        .filter(
+          (p) =>
+            p.contact &&
+            (name(p) + " @" + p.username).toLowerCase().includes(query),
+        )
+        .sort((a, b) => name(a).localeCompare(name(b), t.locale));
+      list.replaceChildren(
+        ...matches.map((p) => {
+          const entry = button("", () => person(p), "people-entry");
+          entry.append(
+            face(p),
+            div(
+              "profile-name",
+              text("strong", name(p)),
+              p.nickname ? text("small", "@" + p.username) : null,
+            ),
+          );
+          return entry;
+        }),
+      );
+      if (!matches.length)
+        list.append(text("small", query ? t.errors[404] : t.emptyPeople));
+    };
+    input.oninput = render;
+    const problem = view(
+      t.contacts,
+      settings,
+      button(t.addPeople, () => add(), "secondary import-names"),
+      typeof message === "string" && message ? text("p", message) : null,
+      input,
+      list,
+    );
+    refreshView = () => {
+      if (input.isConnected) render();
+    };
+    render();
+    if (!ready)
+      load()
+        .then(render)
+        .catch((e) => {
+          problem.textContent = errorText(e);
+        });
+  }
+  function add(initial = "") {
+    const input = el("textarea", {
+      rows: 5,
+      value: initial,
+      maxLength: 2048,
+      placeholder: "@username",
+    });
+    const picker = el("input", {
+      type: "file",
+      hidden: true,
+      accept: ".txt,.vcf,text/vcard,text/plain",
+    });
+    const problem = view(
+      t.addPeople,
+      contacts,
+      text("small", t.importNames),
+      el("label", {}, t.listNames, input),
+      picker,
+      button(t.importFile, () => picker.click(), "secondary"),
+      text("small", t.privateImport),
+      button(
+        t.review,
+        () => {
+          const usernames = parseNames(input.value);
+          if (!usernames.length || usernames.length > 30) {
+            problem.textContent = t.missingNames;
+            return;
+          }
+          view(
+            t.review,
+            () => add(input.value),
+            text("p", usernames.map((u) => "@" + u).join(", ")),
+            action(
+              t.addPeople,
+              async (btn) => {
+                const { added } = await request("contacts/import", {
+                  usernames,
+                });
+                await load();
+                if (btn.isConnected && dialog.open)
+                  contacts(t.added + " · " + added);
+              },
+              "primary confirm-import",
+            ),
+          );
+        },
+        "primary review-names",
+      ),
+    );
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      picker.value = "";
+      try {
+        if (file.size > 1024 * 1024) throw Error();
+        const names = parseNames(await file.text());
+        if (!names.length || names.length > 30) {
+          problem.textContent = t.missingNames;
+          return;
+        }
+        input.value = names.map((u) => "@" + u).join(" ");
+        problem.textContent = "";
+      } catch {
+        problem.textContent = "Выбери текстовый файл до 1 МБ.";
+      }
+    };
+  }
+  function incoming(rows, previous, activeId) {
+    if (!ready || self.notify === "none") return;
+    const before = new Map(previous.map((p) => [p.id, Number(p.unread)]));
+    const row = rows.find(
+      (p) =>
+        !p.blocked &&
+        (p.id !== activeId || document.hidden) &&
+        Number(p.unread) > (before.get(p.id) || 0) &&
+        (self.notify === "all" || book.get(p.peer_id)?.contact),
+    );
+    if (!row) return;
+    if (document.hidden && deviceEnabled()) {
+      try {
+        const notice = new Notification(t.title, {
+          body: t.incoming,
+          tag: "gyert",
+        });
+        notice.onclick = () => {
+          window.focus();
+          notice.close();
+        };
+      } catch {
+        /* Some mobile browsers require a service worker. */
+      }
+    }
+    toast?.remove();
+    const note = button(
+      t.incoming,
+      async () => {
+        try {
+          await openPeer(find(row.peer_id, row.username));
+          note.remove();
+        } catch (e) {
+          note.textContent = errorText(e);
+        }
+      },
+      "people-toast",
+    );
+    note.setAttribute("aria-live", "polite");
+    dialog.parentElement?.append(note);
+    toast = note;
+    setTimeout(() => note.remove(), 5000);
+  }
+  return {
+    load,
+    face,
+    name,
+    find,
+    mine,
+    dashboard,
+    contacts,
+    person,
+    incoming,
+  };
+}

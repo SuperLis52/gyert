@@ -1,6 +1,14 @@
 import { t } from "./ru.js";
 // Static paths only. User input is always inserted as text nodes.
 const glyphs = {
+  clip: "M20 11 11 20a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8",
+  contacts:
+    "M4 20a6 6 0 0 1 12 0M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M17 5a4 4 0 0 1 0 7m1 3a5 5 0 0 1 3 5",
+  settings:
+    "M12 3 20 7.5v9L12 21l-8-4.5v-9zM12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 1 1 0-7",
+  notifications: "M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 21h4",
+  privacy: "M12 3 4 6v5q0 7 8 10 8-3 8-10V6zM9 12l2 2 4-5",
+  right: "m9 6 6 6-6 6",
   send: "M3 3l18 9-18 9 2-9zM5 12h10",
   back: "M20 12H4m7-7-7 7 7 7",
   close: "M6 6l12 12M6 18 18 6",

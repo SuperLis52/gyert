@@ -1,3 +1,6 @@
+@import "./people.css";
+@import "./rooms.css";
+@import "./gifts.css";
 :root {
   color-scheme: light;
   --paper: #fff;
@@ -779,4 +782,217 @@ dialog::backdrop {
 }
 .search-limits small {
   font-size: 0.77rem;
+}
+dialog[open] > * {
+  flex-shrink: 0;
+}
+dialog[open] {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  backdrop-filter: blur(7px);
+}
+.explore {
+  display: flex;
+  gap: 6px;
+  margin: 0 var(--gap) 10px;
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 18px;
+}
+.explore button {
+  flex: auto;
+  font-size: 0.86rem;
+  color: var(--accent);
+  min-height: 40px;
+}
+.explore button:hover,
+.explore button:focus-visible {
+  background: var(--paper);
+  box-shadow: 0 3px 14px #25338115;
+}
+.person-title,
+.selfname,
+.file-card,
+.attachment-selection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+}
+.person-title {
+  flex: 1;
+  padding: 2px;
+}
+.person-title small {
+  font-weight: 400;
+}
+.person-title .summary,
+.selfname strong,
+.file-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selfname .avatar {
+  width: 34px;
+  height: 34px;
+}
+.attach {
+  color: var(--accent);
+  width: 44px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.attach svg {
+  width: 23px;
+}
+.composer textarea {
+  min-width: 0;
+  flex: 1;
+}
+.file-caption {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.file-caption small {
+  font-weight: 400;
+}
+.file-card {
+  width: 100%;
+  padding: 6px;
+  background: #8882;
+  border-radius: 14px;
+  max-width: min(64vw, 300px);
+}
+.mine .file-card,
+.mine .file-card small {
+  color: white;
+}
+.mine .file-card:hover {
+  background: #fff2;
+}
+.file-mark {
+  color: var(--accent);
+  font-size: 0.8rem;
+  background: var(--tint);
+  padding: 13px 10px;
+  border-radius: 12px;
+}
+.file-card img,
+.attachment-selection img {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.attachment-selection {
+  padding: 10px var(--gap);
+  background: var(--paper);
+}
+.attachment-selection .summary {
+  flex: 1;
+}
+.media-preview,
+.media-frame {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+.media-frame video,
+.full-photo,
+dialog audio {
+  display: block;
+  width: 100%;
+  max-height: 42dvh;
+  object-fit: contain;
+  border-radius: 16px;
+}
+.media-frame:not(.original) video {
+  width: min(100%, 40dvh);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 0;
+}
+.media-frame.circle video,
+.media-frame.oval video {
+  border-radius: 50%;
+}
+.media-frame.oval video,
+.media-frame.rectangle video {
+  aspect-ratio: 1.55;
+}
+.media-frame.rounded video {
+  border-radius: 24%;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.972);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes glide {
+  from {
+    opacity: 0;
+    transform: translateX(19px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open],
+  .attachment-selection,
+  .media-preview,
+  .pending,
+  .welcome {
+    animation: rise 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  dialog[open] > .top,
+  .panel > .top,
+  .panel > .history,
+  .panel > .composer {
+    animation: glide 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  button,
+  .media-frame video {
+    transition:
+      background-color 0.22s,
+      color 0.22s,
+      box-shadow 0.22s,
+      transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1.35),
+      border-radius 0.4s;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.956);
+  }
+  .attach:hover {
+    transform: rotate(-12deg);
+  }
+}
+@supports (backdrop-filter: blur(12px)) {
+  dialog[open],
+  .panel > .top,
+  .composer,
+  .self {
+    background: color-mix(in srgb, var(--paper) 91%, transparent);
+    backdrop-filter: blur(24px) saturate(145%);
+  }
+  dialog .top {
+    background-color: transparent;
+  }
+}
+@media (max-height: 500px) {
+  .explore {
+    margin-bottom: 3px;
+    padding: 0;
+  }
 }

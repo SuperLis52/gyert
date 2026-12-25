@@ -49,11 +49,22 @@ async function observe(page) {
       );
   });
   page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/attachments")) {
+      const upload = r.postDataJSON();
+      if (
+        Object.keys(upload).sort().join(",") !== "body,client_message_id" ||
+        !upload.body.startsWith("-----BEGIN PGP MESSAGE-----") ||
+        upload.body.includes("portrait.png")
+      )
+        problems.push("attachment plaintext");
+    }
     if (r.method() === "POST" && r.url().endsWith("/messages")) {
       const payload = r.postDataJSON();
       if (
         Object.keys(payload).sort().join(",") !==
-          "body,client_message_id,format" ||
+          (payload.attachment_id
+            ? "attachment_id,body,client_message_id,format"
+            : "body,client_message_id,format") ||
         payload.format !== "openpgp-v1" ||
         !payload.body.startsWith("-----BEGIN PGP MESSAGE-----") ||
         payload.body.includes("<b>safe</b>")
@@ -103,7 +114,9 @@ async function find(page, peer) {
   await page.locator(".search input").fill("@" + peer.username);
   await page.locator(".search input").press("Enter");
   await page.locator(".match button").click();
-  await expect(page.locator(".composer button")).toBeEnabled({ timeout });
+  await expect(page.locator(".composer button[type=submit]")).toBeEnabled({
+    timeout,
+  });
 }
 async function send(page, value) {
   const box = page.locator("textarea");
@@ -189,7 +202,11 @@ async function run() {
   await left.locator("textarea").fill("");
   for (const width of [1440, 768, 390, 360]) {
     await left.setViewportSize({ width, height: width < 500 ? 580 : 850 });
-    for (const selector of ["textarea", ".composer button", ".panel .icon"]) {
+    for (const selector of [
+      "textarea",
+      ".composer button[type=submit]",
+      ".panel .icon",
+    ]) {
       await expect(left.locator(selector)).toBeInViewport({ ratio: 0.99 });
     }
     assert.ok(
@@ -327,6 +344,46 @@ async function run() {
   await left.setViewportSize({ width: 360, height: 580 });
   await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
+  stage = "profile-photo";
+  const picture = {
+    name: "portrait.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      await left.evaluate(() => {
+        const c = globalThis.document.createElement("canvas");
+        c.width = 64;
+        c.height = 64;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#6156ea";
+        ctx.fillRect(0, 0, 64, 64);
+        return c.toDataURL().split(",")[1];
+      }),
+      "base64",
+    ),
+  };
+  await left.locator(".edit-profile").click();
+  await left.locator("input[name=nickname]").fill("Север");
+  await left.locator("textarea[name=bio]").fill("Синхронизация");
+  await left.locator(".photo-input").setInputFiles(picture);
+  await expect(left.locator(".portrait-preview img")).toBeVisible();
+  await left.locator(".save-profile").click();
+  await expect(left.locator(".profile-heading")).toContainText("Север", {
+    timeout,
+  });
+  await expect(left.locator(".profile-heading img")).toBeVisible();
+  await left.keyboard.press("Escape");
+  await left.locator(".row").click();
+  await left.locator(".person-title").click();
+  await left.locator(".private-photo").click();
+  await left.locator(".photo-input").setInputFiles(picture);
+  await expect(left.locator(".portrait-preview img")).toBeVisible();
+  await left.locator(".save-profile").click();
+  await expect(left.locator(".remove-contact")).toBeVisible({ timeout });
+  await left.locator(".verify-key").click();
+  await expect(left.locator(".fingerprint")).toHaveCount(2);
+  await left.keyboard.press("Escape");
+  await left.locator(".panel .icon").click();
+  await left.locator(".selfname").click();
   stage = "pair-device";
   const backupPass = random();
   await left
@@ -366,6 +423,10 @@ async function run() {
   await expect(paired.locator(".bubble span").last()).toHaveText(
     ci ? "history-120" : "offline-2",
   );
+  await expect(paired.locator(".person-title img.avatar")).toBeVisible({
+    timeout,
+  });
+  await expect(paired.locator(".selfname")).toContainText("Север", { timeout });
   await send(paired, "second-device");
   await expect(left.locator(".row")).toBeVisible();
   await left.keyboard.press("Escape");
@@ -401,6 +462,23 @@ async function run() {
   await left.locator(".row").click();
   await expect(left.locator(".bubble")).toHaveCount(ci ? 40 : 7, { timeout });
   await expect(left.locator(".bubble span").last()).toHaveText("second-device");
+  stage = "photo-delivery";
+  await left.locator(".pick-file").setInputFiles(picture);
+  await left.locator("dialog .primary").click();
+  await left.locator(".composer button[type=submit]").click();
+  if (!(await again.locator(".person-title").isVisible()))
+    await again.locator(".row").click();
+  await expect(again.locator(".file-card img")).toBeVisible({ timeout });
+  await again.locator(".file-card").click();
+  await expect(again.locator(".full-photo")).toBeVisible({ timeout });
+  const download = again.waitForEvent("download", { timeout });
+  await again.locator(".save-file").click();
+  assert.ok(
+    (await readFile(await (await download).path())).equals(picture.buffer),
+  );
+  await again.keyboard.press("Escape");
+  if (!(await again.locator(".selfname").isVisible()))
+    await again.locator(".panel .icon").click();
   stage = "09,13";
   await again.locator(".selfname").click();
   await again.locator("dialog .secondary.danger").click();

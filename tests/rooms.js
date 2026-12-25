@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+export async function testRooms({ t, api, pool, a, b, c }) {
+  const create = async (kind) =>
+    "rooms/" +
+    (await api("rooms", a.cookie, { kind, title: "Gyert " + kind })).data.id;
+  const publish = { action: "send", nonce: randomUUID(), body: "Всем привет!" };
+  await t.test(
+    "public groups require membership for posting, support moderation, blocking and idempotent retry",
+    async () => {
+      await api("rooms", "", undefined, 401);
+      await api("rooms", a.cookie, { kind: "private", title: "Hidden" }, 400);
+      await api("rooms", a.cookie, { kind: "group", title: "\u202eabc" }, 400);
+      const path = await create("group");
+      assert.equal((await api("rooms?q=group", b.cookie)).data[0].mine, false);
+      await api(path, b.cookie, publish, 403);
+      await api(path, b.cookie, { action: "join" });
+      const {
+        data: { id },
+      } = await api(path, b.cookie, publish);
+      assert.equal((await api(path, b.cookie, publish)).data.id, id);
+      await api(path, b.cookie, { ...publish, body: "different" }, 409);
+      const view = async (viewer) => (await api(path, viewer.cookie)).data;
+      const data = await view(c);
+      assert.equal(data.posts.length, 1);
+      assert.equal(data.members, 2);
+      assert.equal(data.posts[0].body, publish.body);
+      assert.deepEqual(
+        (await api(path + "?before=" + data.posts[0].seq, c.cookie)).data.posts,
+        [],
+      );
+      await api(path, c.cookie, { action: "remove", id }, 404);
+      await api(path, c.cookie, { action: "report", id });
+      assert.deepEqual((await view(c)).posts, []);
+      assert.equal((await view(a)).posts.length, 1);
+      await api(path, a.cookie, { action: "remove", id });
+      assert.deepEqual((await view(b)).posts, []);
+      await api(path, b.cookie, { action: "leave" });
+      await api(path, b.cookie, publish, 403);
+      await pool.query("INSERT INTO blocks(actor,peer) VALUES($1,$2)", [
+        a.data.id,
+        c.data.id,
+      ]);
+      await api(path, c.cookie, undefined, 404);
+      await api(path, c.cookie, { action: "join" }, 404);
+      await pool.query("DELETE FROM blocks WHERE actor=$1 AND peer=$2", [
+        a.data.id,
+        c.data.id,
+      ]);
+    },
+  );
+  await t.test(
+    "channels only accept owner publications even for subscribers",
+    async () => {
+      const path = await create("channel");
+      await api(path, b.cookie, { action: "join" });
+      await api(path, b.cookie, { ...publish, mine: true }, 403);
+      await api(path, a.cookie, publish);
+      assert.equal(
+        (await api(path, b.cookie)).data.posts[0].username,
+        a.data.username,
+      );
+      await api(path, a.cookie, { action: "leave" }, 403);
+    },
+  );
+}

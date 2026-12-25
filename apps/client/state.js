@@ -24,6 +24,7 @@ export function outbox(request, changed, encrypt) {
         client_message_id,
         body: item.cipher,
         format: "openpgp-v1",
+        ...(item.attachment ? { attachment_id: item.attachment.id } : {}),
       });
       remove(item);
       if (!stopped) changed(true);
@@ -31,6 +32,14 @@ export function outbox(request, changed, encrypt) {
       if (stopped) return;
       item.busy = false;
       item.status = e.status;
+      if (e.status === 413 || e.status === 507 || e.status === 409) {
+        item.reason =
+          e.status === 409
+            ? "Повтор не совпал с исходным сообщением"
+            : "Превышен лимит файла или хранилища";
+        changed();
+        return;
+      }
       if (
         e.message === "missing" ||
         e.message === "changed" ||
@@ -47,11 +56,13 @@ export function outbox(request, changed, encrypt) {
     }
   }
   return {
-    add(chat, body, reply) {
+    add(chat, body, reply, upload, recipient) {
       const item = {
         chat,
         body,
         reply,
+        upload,
+        recipient,
         client_message_id: crypto.randomUUID(),
         attempt: 0,
       };
@@ -59,6 +70,12 @@ export function outbox(request, changed, encrypt) {
       retry(item);
     },
     retry,
+    cancel(item) {
+      if (!item.busy) {
+        remove(item);
+        changed();
+      }
+    },
     list: (chat) => [...items.values()].filter((i) => !chat || chat === i.chat),
     confirm(messages, user) {
       for (const m of messages)

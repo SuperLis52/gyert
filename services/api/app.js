@@ -1,3 +1,7 @@
+import { rooms } from "./rooms.js";
+import { gifts } from "./gifts.js";
+import { profiles } from "./profiles.js";
+import { attachments } from "./attachments.js";
 import { keys } from "./keys.js";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
@@ -35,7 +39,7 @@ export async function createApp(pool, env) {
     reply.headers({
       "Cache-Control": "no-store",
       "Content-Security-Policy":
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' wss://" +
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' wss://" +
         settings.host +
         "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       "X-Content-Type-Options": "nosniff",
@@ -74,6 +78,10 @@ export async function createApp(pool, env) {
   const secured = auth(app, deps);
   dialogs(app, deps, secured);
   keys(app, deps, secured);
+  rooms(app, deps, secured);
+  gifts(app, deps, secured);
+  profiles(app, deps, secured);
+  attachments(app, deps, secured);
   events.attach(app, secured);
   function asset(name, mime) {
     return async (_, reply) =>
@@ -102,6 +110,13 @@ export async function createApp(pool, env) {
     });
   for (const file of [
     "app.js",
+    "people.js",
+    "rooms.js",
+    "gifts.js",
+    "people.css",
+    "rooms.css",
+    "gifts.css",
+    "media.js",
     "legal.js",
     "vault.js",
     "state.js",

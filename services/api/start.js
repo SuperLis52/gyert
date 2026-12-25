@@ -1,3 +1,4 @@
+import { purgeExpiredAttachments } from "./attachments.js";
 import { serviceDatabase } from "./connection.js";
 import pg from "pg";
 import { createApp } from "./app.js";
@@ -15,13 +16,14 @@ async function start() {
   pool.on("error", () => console.error("database connection interrupted"));
   await migrate(pool);
   const app = await createApp(pool, process.env);
-  const cleanup = setInterval(
-    () =>
-      pool
-        .query("DELETE FROM sessions WHERE expires_at<=now()")
-        .catch(() => console.error("session cleanup failed")),
-    3600000,
-  );
+  const cleanup = setInterval(() => {
+    purgeExpiredAttachments(pool).catch(() =>
+      console.error("upload cleanup failed"),
+    );
+    pool
+      .query("DELETE FROM sessions WHERE expires_at<=now()")
+      .catch(() => console.error("session cleanup failed"));
+  }, 3600000);
   cleanup.unref();
   async function stop() {
     clearInterval(cleanup);

@@ -1,0 +1,122 @@
+.gift-header,
+.gift-tabs,
+.gift-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.gift-host,
+.gift-item,
+.gift-picture,
+.gift-grid {
+  display: grid;
+  gap: 12px;
+}
+.gift-tabs,
+.gift-item {
+  background: var(--soft);
+  border-radius: 18px;
+  padding: 6px;
+}
+.gift-tabs button {
+  flex: 1 0 auto;
+  font-size: 0.83rem;
+  padding: 8px 4px;
+  color: var(--mute);
+  border-radius: 14px;
+}
+.gift-tabs .selected {
+  color: var(--accent);
+  background: var(--paper);
+  box-shadow: 0 2px 6px #21185c16;
+}
+.gift-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+}
+.gift-item {
+  text-align: center;
+  color: var(--ink);
+  align-content: start;
+  padding-bottom: 14px;
+}
+.gift-picture {
+  justify-items: center;
+  align-content: center;
+  min-height: 145px;
+  border-radius: 14px;
+  font-size: 0.85rem;
+  color: white;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 25%, #ae91ff, #5632aa 70%);
+}
+.gift-picture.orbit {
+  background: radial-gradient(ellipse at 50% 25%, #6fddea, #075ca2 70%);
+}
+.gift-picture.nova {
+  background: radial-gradient(ellipse at 50% 25%, #ffb888, #ae285a 70%);
+}
+.gift-picture i {
+  width: 62px;
+  height: 62px;
+  position: relative;
+  background: linear-gradient(140deg, white 10%, #ffffff44 50%, white);
+  border-radius: 50%;
+  box-shadow:
+    inset -5px -5px 13px #32216855,
+    0 6px 23px #29104870;
+}
+.halo.gift-picture i {
+  background: none;
+  border: 12px solid #fff4bb;
+  outline: 2px solid #fffb;
+  outline-offset: 3px;
+}
+.orbit.gift-picture i::after {
+  content: "";
+  position: absolute;
+  inset: 30% -23%;
+  border-radius: 50%;
+  border: 5px solid white;
+  transform: rotate(-25deg);
+  border-top-color: #fff4;
+}
+.nova.gift-picture i {
+  clip-path: polygon(
+    50% 0,
+    61% 32%,
+    90% 10%,
+    68% 39%,
+    100% 50%,
+    68% 61%,
+    90% 90%,
+    61% 68%,
+    50% 100%,
+    39% 68%,
+    10% 90%,
+    32% 61%,
+    0 50%,
+    32% 39%,
+    10% 10%,
+    39% 32%
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gift-picture i {
+    animation: gift-float 3s ease-in-out infinite alternate;
+  }
+  .gift-tabs button {
+    transition:
+      background 0.25s,
+      color 0.25s;
+  }
+  @keyframes gift-float {
+    from {
+      transform: translateY(-4px) rotate(-8deg);
+    }
+    to {
+      transform: translateY(4px) rotate(10deg);
+    }
+  }
+}

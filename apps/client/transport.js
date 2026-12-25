@@ -13,7 +13,7 @@ export async function api(
     body: JSON.stringify(body),
     credentials: "same-origin",
     redirect: "error",
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(path.includes("/attachments") ? 90000 : 20000),
   });
   if (!res.ok) throw Object.assign(Error(), { status: res.status });
   return res.json();
@@ -50,12 +50,12 @@ export function listen(refresh, status, expired) {
     ws.onopen = () => {
       attempt = 0;
       status("");
-      refresh();
+      refresh({ type: "reconnect" });
     };
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
       if (msg.type === "session.revoked") expired();
-      else refresh();
+      else refresh(msg);
     };
     ws.onclose = ({ code }) => {
       if (stopped) return;

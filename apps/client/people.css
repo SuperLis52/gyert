@@ -1,0 +1,145 @@
+.people-menu,
+.profile-heading,
+.people-list,
+.profile-name {
+  display: grid;
+  gap: 4px;
+}
+.profile-heading {
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding-block: 6px 12px;
+}
+.profile-name {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.profile-heading strong {
+  font-size: 1.22rem;
+}
+.profile-heading p {
+  white-space: pre-wrap;
+}
+.profile-heading .avatar,
+.portrait-preview .avatar {
+  width: 88px;
+  height: 88px;
+  font-size: 1.6rem;
+  box-shadow:
+    0 0 0 3px var(--paper),
+    0 0 0 5px var(--tint);
+}
+.portrait-preview {
+  align-self: center;
+  padding: 6px;
+}
+img.avatar {
+  object-fit: cover;
+}
+.people-top h2 {
+  flex: 1;
+}
+.people-top button {
+  flex: none;
+}
+.people-link,
+.people-entry {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: 10px;
+  min-height: 54px;
+}
+.people-link {
+  background: var(--soft);
+}
+.people-link:hover,
+.people-entry:hover {
+  background: var(--tint);
+}
+.people-link svg {
+  color: var(--accent);
+  flex: none;
+}
+.people-link span:last-child {
+  margin-left: auto;
+  color: var(--mute);
+  font-size: 1.4rem;
+}
+.people-select select {
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  border-radius: 13px;
+  font: inherit;
+  font-size: 1rem;
+  padding: 12px;
+}
+.people-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.people-switch input[type="checkbox"] {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  background: var(--edge);
+  border-radius: 20px;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  padding: 3px;
+  cursor: pointer;
+}
+.people-switch input:before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 5px #10132033;
+}
+.people-switch input[type="checkbox"]:checked {
+  background: #4b49df;
+}
+.people-switch input:checked:before {
+  transform: translateX(20px);
+}
+.people-toast {
+  position: fixed;
+  inset: calc(16px + env(safe-area-inset-top)) 0 auto;
+  margin: auto;
+  width: fit-content;
+  z-index: 20;
+  padding: 12px 24px;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: var(--shadow);
+  border-radius: 28px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .people-switch input:before {
+    transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1.15);
+  }
+  .people-switch input {
+    transition: background 0.22s;
+  }
+  .people-top,
+  .people-menu,
+  .people-list,
+  .people-toast {
+    animation: people-appear 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes people-appear {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
