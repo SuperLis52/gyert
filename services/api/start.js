@@ -1,3 +1,4 @@
+import { provisionFounder } from "./founder.js";
 import { purgeExpiredAttachments } from "./attachments.js";
 import { serviceDatabase } from "./connection.js";
 import pg from "pg";
@@ -15,6 +16,7 @@ async function start() {
   });
   pool.on("error", () => console.error("database connection interrupted"));
   await migrate(pool);
+  await provisionFounder(pool, process.env);
   const app = await createApp(pool, process.env);
   const cleanup = setInterval(() => {
     purgeExpiredAttachments(pool).catch(() =>

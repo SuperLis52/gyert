@@ -56,6 +56,8 @@ export function username(value) {
   );
   return name;
 }
+export const lookupName = (value) =>
+  typeof value === "string" && /^dev$/i.test(value) ? "dev" : username(value);
 export function config(env) {
   const origin =
     env.APP_ORIGIN ||

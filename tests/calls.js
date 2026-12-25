@@ -1,8 +1,47 @@
+import { relayFor } from "../services/api/calls.js";
+import { createHmac } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import { packCall, unpackCall } from "../apps/client/calls.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
+  await t.test(
+    "optional TURN REST requires TLS and issues temporary pseudonymous credentials",
+    () => {
+      const secret = randomUUID();
+      const configured = {
+        GYERT_TURN_SECRET: secret,
+        GYERT_TURN_URLS: "turns:relay.invalid:443?transport=tcp",
+      };
+      assert.equal(relayFor({}), null);
+      assert.throws(() =>
+        relayFor({ ...configured, GYERT_TURN_SECRET: "bad" }),
+      );
+      assert.throws(() =>
+        relayFor({ ...configured, GYERT_TURN_URLS: "turn:relay.invalid:3478" }),
+      );
+      assert.throws(() =>
+        relayFor({
+          ...configured,
+          GYERT_TURN_URLS: "turns:alice@relay.invalid:443",
+        }),
+      );
+      const issue = relayFor(configured);
+      const now = Math.floor(Date.now() / 1000),
+        grant = issue();
+      assert.ok(Number(grant.username.split(":")[0]) >= now + 600);
+      assert.ok(
+        Number(grant.username.split(":")[0]) <=
+          Math.floor(Date.now() / 1000) + 600,
+      );
+      assert.notEqual(grant.username, issue().username);
+      assert.equal(
+        grant.credential,
+        createHmac("sha1", secret).update(grant.username).digest("base64"),
+      );
+      assert.ok(!JSON.stringify(grant).includes(secret));
+    },
+  );
   await t.test(
     "calls enforce membership, blocks, privacy, session state and encrypted signals",
     async () => {
@@ -34,6 +73,13 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
           },
           status,
         );
+      const pending = async (person) =>
+        (await api("calls/incoming", person.cookie)).data;
+      await api(chat + "/ice", c.cookie, { id }, 404);
+      await api(chat + "/ice", "", { id }, 401);
+      assert.deepEqual((await api(chat + "/ice", a.cookie, { id })).data, {
+        relay: null,
+      });
       await send(c, "offer", 404);
       await send(a, "offer", 400, { body: "not encrypted" });
       await send(a, "answer", 404);
@@ -42,6 +88,7 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
       await api("profile", b.cookie, { allow_messages: "everyone" });
       await api(chat + "/safety", b.cookie, { block: true });
       await send(a, "offer", 403);
+      await api(chat + "/ice", a.cookie, { id }, 403);
       await api(chat + "/safety", b.cookie, { block: false });
       const receiver = await socket(b.cookie);
       const delivered = once(receiver, "message", {
@@ -50,6 +97,9 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
       await send(a, "offer");
       const event = JSON.parse((await delivered)[0].toString());
       receiver.close();
+      assert.deepEqual(await pending(c), {});
+      assert.deepEqual(await pending(a), {});
+      assert.deepEqual(await pending(b), { offer: event });
       assert.equal(event.type, "call");
       assert.equal(event.sender, alice.id);
       assert.equal(JSON.stringify(event).includes("m=audio"), false);
@@ -66,6 +116,7 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
       await send(b, "offer", 409);
       await send(a, "answer", 409);
       await send(b, "answer");
+      assert.deepEqual(await pending(b), {});
       await send(b, "answer", 409);
       await send(b, "ping");
       await send(a, "ping");

@@ -91,3 +91,25 @@ dialog.call-sheet[open] {
     padding: 0;
   }
 }
+.call-sheet .call-state:empty,
+.call-sheet .call-detail:empty {
+  display: none;
+}
+.call-detail {
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+audio.call-remote {
+  display: block;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.call-sheet .call-actions button {
+  min-height: 44px;
+}
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  dialog.call-sheet[open] {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+}

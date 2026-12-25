@@ -1,9 +1,57 @@
+import { createHmac, randomUUID } from "node:crypto";
 import { check, uuid } from "./security.js";
 import { validateCipher } from "./keys.js";
 import { mayMessage } from "./profiles.js";
 
-// One instance: transient routing only. Never persist SDP, candidates or media.
-export function calls(app, { pool, events, limit }, secured) {
+// TURN REST (coturn use-auth-secret). The shared secret never leaves this process.
+// Accept only TLS relay endpoints. Credentials are short-lived and pseudonymous.
+export function relayFor(env) {
+  const raw = env.GYERT_TURN_URLS,
+    secret = env.GYERT_TURN_SECRET;
+  if (!raw && !secret) return null;
+  if (!raw || !secret || Buffer.byteLength(secret) < 32)
+    throw Error("Invalid TURN configuration");
+  const urls = raw.split(",").map((value) => value.trim());
+  if (
+    urls.length > 3 ||
+    urls.some((url) => {
+      const m =
+        /^turns:([a-z0-9][a-z0-9.-]{0,251}[a-z0-9]):([1-9][0-9]{0,4})(?:\?transport=tcp)?$/i.exec(
+          url,
+        );
+      return (
+        !m ||
+        Number(m[2]) > 65535 ||
+        m[1]
+          .split(".")
+          .some(
+            (part) =>
+              !part ||
+              part.length > 63 ||
+              part.startsWith("-") ||
+              part.endsWith("-"),
+          )
+      );
+    })
+  )
+    throw Error("Invalid TURN configuration");
+  return () => {
+    const username = Math.floor(Date.now() / 1000) + 600 + ":" + randomUUID();
+    const credential = createHmac("sha1", secret)
+      .update(username)
+      .digest("base64");
+    return { urls, username, credential };
+  };
+}
+
+// One instance. Keep the encrypted offer in RAM only until answer or expiry.
+export function calls(
+  app,
+  { pool, events, limit },
+  secured,
+  env = process.env,
+) {
+  const relay = relayFor(env);
   const active = new Map();
   function end(c) {
     active.delete(c.from);
@@ -23,6 +71,37 @@ export function calls(app, { pool, events, limit }, secured) {
   app.addHook("onClose", async () => {
     clearInterval(sweep);
     active.clear();
+  });
+  app.get("/api/v1/calls/incoming", secured, async (r) => {
+    const user = r.user.id;
+    limit("call-incoming:" + user, 30);
+    const c = active.get(user);
+    if (c?.to !== user || !c.offer || c.in <= Date.now()) return {};
+    const allowed = await mayMessage(pool, c.from, user);
+    return allowed && active.get(user) === c && c.offer && c.in > Date.now()
+      ? { offer: c.offer }
+      : {};
+  });
+  app.post("/api/v1/dialogs/:id/ice", secured, async (r) => {
+    const chat = uuid(r.params.id),
+      user = r.user.id;
+    limit("ice:" + user, 12);
+    const {
+      rows: [row],
+    } = await pool.query(
+      "SELECT peer_id FROM members WHERE user_id=$1 AND dialog_id=$2",
+      [user, chat],
+    );
+    check(row, 404);
+    const call = active.get(user);
+    const answering =
+      call?.to === user && call.chat === chat && call.id === r.body?.id;
+    const peer = row.peer_id;
+    check(
+      await mayMessage(pool, answering ? peer : user, answering ? user : peer),
+      403,
+    );
+    return { relay: relay?.() ?? null };
   });
   app.post("/api/v1/dialogs/:id/call", secured, async (r) => {
     const chat = uuid(r.params.id),
@@ -62,6 +141,7 @@ export function calls(app, { pool, events, limit }, secured) {
       check(!c && !active.has(peer), 409);
       check(active.size < 300, 429);
       const call = {
+        offer: { ...event, body },
         from: user,
         to: peer,
         caller: session,
@@ -72,7 +152,7 @@ export function calls(app, { pool, events, limit }, secured) {
       };
       active.set(user, call);
       active.set(peer, call);
-      events.publish([peer], { ...event, body });
+      events.publish([peer], call.offer);
     } else {
       check(
         c.from === user
@@ -84,6 +164,7 @@ export function calls(app, { pool, events, limit }, secured) {
         check(c.to === user && !c.receiver, 409);
         const device = uuid(r.body.device);
         c.receiver = session;
+        delete c.offer;
         c.in = c.out = until;
         events.publish([peer], { ...event, body });
         events.publish([user], { ...event, action: "taken", device });

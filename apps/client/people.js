@@ -26,7 +26,7 @@ export function parseNames(raw) {
     }
     for (const token of card ? [value] : value.split(/[\s,;]+/)) {
       const match =
-        /^(?:@?|https:\/\/gyert\.onrender\.com\/(?:u\/)?)([a-z][a-z0-9]{4,31})$/i.exec(
+        /^(?:@?|https:\/\/gyert\.onrender\.com\/(?:u\/)?)(dev|[a-z][a-z0-9]{4,31})$/i.exec(
           token,
         );
       if (match) result.add(match[1].toLowerCase());
@@ -101,7 +101,11 @@ export function createPeople({
       user.username = profile.username;
       book = contacts;
       ready = true;
-      if (summary?.isConnected) summary.replaceChildren(...myHeader());
+      if (summary?.isConnected) {
+        const expanded = summary.querySelector(".share-profile")?.open;
+        summary.replaceChildren(...myHeader());
+        if (expanded) summary.querySelector(".share-profile").open = true;
+      }
       if (dialog.open) refreshView?.();
       changed();
     } while (again);
@@ -166,7 +170,19 @@ export function createPeople({
       links.append(
         copy(location.origin + "/id/" + self.number, "Вечная ссылка"),
       );
-    return [identity(self), links];
+    return [
+      identity(self),
+      el(
+        "details",
+        { className: "share-profile" },
+        text("summary", "Ссылки на профиль"),
+        links,
+        text(
+          "small",
+          "Ссылка по @имени изменится вместе с юзернеймом. Вечная ссылка останется прежней.",
+        ),
+      ),
+    ];
   }
   function changeUsername() {
     const previous = self.username;
@@ -264,26 +280,34 @@ export function createPeople({
     return div(
       "people-menu",
       summary,
-      ...sections.map(([key, label, fn, cls]) => {
-        const btn = icon(
-          key,
-          async () => {
-            if (!ready) {
-              try {
-                await load();
-              } catch (e) {
-                summary.textContent = errorText(e);
-                return;
+      ...sections
+        .filter(
+          (section) =>
+            section[3] !== "edit-username" || self.username !== "dev",
+        )
+        .map(([key, label, fn, cls]) => {
+          const btn = icon(
+            key,
+            async () => {
+              if (!ready) {
+                try {
+                  await load();
+                } catch (e) {
+                  summary.textContent = errorText(e);
+                  return;
+                }
               }
-            }
-            if (btn.isConnected && dialog.open) fn();
-          },
-          "people-link " + cls,
-          label,
-        );
-        btn.append(text("span", label), text("span", "›"));
-        return btn;
-      }),
+              if (btn.isConnected && dialog.open) fn();
+            },
+            "people-link " + cls,
+            label,
+          );
+          const value = cls === "edit-username" ? "@" + self.username : "";
+          btn.append(text("span", label));
+          if (value) btn.append(text("small", value, "people-value"));
+          btn.append(el("span", { ariaHidden: "true" }, "›"));
+          return btn;
+        }),
     );
   }
   async function patch(previous, values) {
@@ -294,6 +318,23 @@ export function createPeople({
       await request("profile", changes);
       await load();
     }
+  }
+  function nicknameSwitch(checked) {
+    const input = el("input", {
+      name: "public_nickname",
+      type: "checkbox",
+      role: "switch",
+      checked,
+    });
+    return {
+      input,
+      node: el(
+        "label",
+        { className: "people-switch" },
+        "Показывать ник всем в Gyert",
+        input,
+      ),
+    };
   }
   function edit(peer, back = settings) {
     const p = peer || self,
@@ -313,6 +354,9 @@ export function createPeople({
       maxLength: 48,
       placeholder: "Как тебя называть?",
     });
+    const shareName = nicknameSwitch(
+      Boolean(p.public_nickname) || (!p.nickname && p.visibility !== "nobody"),
+    );
     const bio = el("textarea", {
       name: "bio",
       rows: 3,
@@ -351,6 +395,7 @@ export function createPeople({
           await patch(p, {
             avatar: photo,
             nickname: nickname.value,
+            public_nickname: shareName.input.checked,
             bio: bio.value,
           });
         if (btn.isConnected && dialog.open) back();
@@ -385,6 +430,7 @@ export function createPeople({
                   ".",
               ),
             ),
+            shareName.node,
             el("label", {}, t.bio, bio),
           ]),
       save,
@@ -434,6 +480,14 @@ export function createPeople({
 
     const p = self,
       inputs = [];
+    const shareName = nicknameSwitch(Boolean(p.public_nickname));
+    if (!notify)
+      inputs.push({
+        name: "public_nickname",
+        get value() {
+          return shareName.input.checked;
+        },
+      });
     function options(key, label, values) {
       const rail = div("audience");
       const field = el(
@@ -504,6 +558,7 @@ export function createPeople({
           text("small", t.notifyNote),
         ]
       : [
+          shareName.node,
           options("visibility", t.visibleTo, [
             ...audience,
             ["nobody", t.nobody],
@@ -593,7 +648,8 @@ export function createPeople({
   function contacts(message = "") {
     const input = el("input", {
       type: "search",
-      placeholder: "Ник или @имя",
+      className: "contact-search",
+      placeholder: "Поиск по нику или @имени",
       ariaLabel: t.contacts,
     });
     const list = div("people-list");
@@ -605,31 +661,60 @@ export function createPeople({
             p.contact &&
             (name(p) + " @" + p.username).toLowerCase().includes(query),
         )
-        .sort((a, b) => name(a).localeCompare(name(b), t.locale));
-      list.replaceChildren(
-        ...matches.map((p) => {
-          const entry = button("", () => person(p), "people-entry");
-          entry.append(
-            face(p),
-            div(
-              "profile-name",
-              text("strong", name(p)),
-              p.nickname ? text("small", "@" + p.username) : null,
-            ),
-          );
-          return entry;
-        }),
-      );
+        .sort((a, b) =>
+          (a.nickname || a.username).localeCompare(
+            b.nickname || b.username,
+            t.locale,
+            { sensitivity: "base" },
+          ),
+        );
+      const nodes = [];
+      let previous;
+      for (const p of matches) {
+        const initial =
+          Array.from((p.nickname || p.username).trim())[0]?.toLocaleUpperCase(
+            t.locale,
+          ) || "#";
+        const group = /^\p{Letter}$/u.test(initial) ? initial : "#";
+        if (group !== previous) {
+          nodes.push(text("h3", group, "people-letter"));
+          previous = group;
+        }
+        const entry = button("", () => person(p), "people-entry");
+        entry.append(
+          face(p),
+          div(
+            "profile-name",
+            text("strong", name(p)),
+            p.nickname ? text("small", "@" + p.username) : null,
+          ),
+          el("span", { ariaHidden: "true" }, "›"),
+        );
+        nodes.push(entry);
+      }
+      list.replaceChildren(...nodes);
       if (!matches.length)
-        list.append(text("small", query ? t.errors[404] : t.emptyPeople));
+        list.append(
+          div(
+            "people-empty",
+            text(
+              "strong",
+              query ? "Никого не нашли" : "Здесь появятся контакты",
+            ),
+            text(
+              "small",
+              query ? "Попробуй другой ник или @имя." : t.emptyPeople,
+            ),
+          ),
+        );
     };
     input.oninput = render;
     const problem = view(
       t.contacts,
       settings,
+      input,
       button(t.addPeople, () => add(), "secondary import-names"),
       typeof message === "string" && message ? text("p", message) : null,
-      input,
       list,
     );
     refreshView = () => {

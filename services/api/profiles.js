@@ -1,6 +1,6 @@
 import argon from "argon2";
 import { readKey, readMessage } from "openpgp";
-import { check, username, uuid } from "./security.js";
+import { check, lookupName, username, uuid } from "./security.js";
 import { transaction } from "./db.js";
 
 const fields = [
@@ -10,6 +10,7 @@ const fields = [
   "visibility",
   "allow_messages",
   "notify",
+  "public_nickname",
 ];
 const changed = { type: "profile.updated" };
 const jpeg = "data:image/jpeg;base64,";
@@ -114,7 +115,7 @@ async function own(c, id) {
   const { rows } = await c.query(
     `
     SELECT u.id,u.username,n.number::text AS number,coalesce(p.nickname,'') nickname,coalesce(p.bio,'') bio,
-      p.avatar,coalesce(p.visibility,'contacts') visibility,
+      p.avatar,coalesce(p.public_nickname,false) public_nickname,coalesce(p.visibility,'contacts') visibility,
       coalesce(p.allow_messages,'everyone') allow_messages,coalesce(p.notify,'all') notify
     FROM users u JOIN identities i ON i.user_id=u.id
     JOIN account_numbers n ON n.user_id=u.id LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id=$1`,
@@ -135,7 +136,7 @@ async function directory(pool, viewer, scope, id) {
       : "(book.peer IS NOT NULL OR EXISTS (SELECT 1 FROM members WHERE user_id=$1 AND peer_id=u.id))";
   const { rows } = await pool.query(
     `
-    SELECT u.id,u.username,coalesce(p.nickname,'') nickname,coalesce(p.bio,'') bio,p.avatar,
+    SELECT u.id,u.username,coalesce(p.nickname,pub.nickname,'') nickname,coalesce(p.bio,'') bio,p.avatar,
         book.peer IS NOT NULL AS contact ${single ? "" : ",book.private_avatar"}
     FROM users u JOIN identities i ON i.user_id=u.id
     LEFT JOIN contacts book ON book.owner=$1 AND book.peer=u.id
@@ -143,6 +144,7 @@ async function directory(pool, viewer, scope, id) {
       AND (p.user_id=$1 OR p.visibility='everyone' OR
         (p.visibility='contacts' AND EXISTS (SELECT 1 FROM contacts WHERE owner=u.id AND peer=$1)))
       AND NOT EXISTS (SELECT 1 FROM blocks WHERE (actor=$1 AND peer=u.id) OR (actor=u.id AND peer=$1))
+    LEFT JOIN profiles pub ON pub.user_id=u.id AND pub.public_nickname AND NOT EXISTS (SELECT 1 FROM blocks WHERE (actor=$1 AND peer=u.id) OR (actor=u.id AND peer=$1))
     WHERE ${where}
     ORDER BY u.username`,
     single ? [viewer, id] : [viewer],
@@ -219,6 +221,7 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     { ...secured, bodyLimit: 1024 },
     async (r) => {
       const owner = r.user.id;
+      check(r.user.username !== "dev", 403);
       limit("rename:" + owner, 6);
       limit("rename-ip:" + r.ip, 15);
       const body = payload(r.body, ["username", "password"]);
@@ -276,6 +279,8 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     const owner = r.user.id;
     limit("profile:" + owner, 24);
     const patch = payload(r.body, fields);
+    if (Object.hasOwn(patch, "public_nickname"))
+      check(typeof patch.public_nickname === "boolean");
     if (Object.hasOwn(patch, "nickname"))
       patch.nickname = cleanText(patch.nickname, 48);
     if (Object.hasOwn(patch, "bio"))
@@ -288,20 +293,30 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
       const value = { ...previous, ...patch };
       await c.query(
         `
-        INSERT INTO profiles(user_id,nickname,bio,avatar,visibility,allow_messages,notify)
-        VALUES ($1,$2,$3,$4,$5,$6,$7)
+        INSERT INTO profiles(user_id,nickname,bio,avatar,visibility,allow_messages,notify,public_nickname)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
         ON CONFLICT(user_id) DO UPDATE SET nickname=excluded.nickname,bio=excluded.bio,
           avatar=excluded.avatar,visibility=excluded.visibility,
-          allow_messages=excluded.allow_messages,notify=excluded.notify`,
+          allow_messages=excluded.allow_messages,notify=excluded.notify,public_nickname=excluded.public_nickname`,
         [owner, ...fields.map((key) => value[key])],
       );
-      const changedProfile = ["nickname", "bio", "avatar", "visibility"].some(
-        (key) => previous[key] !== value[key],
-      );
+      const changedProfile = [
+        "nickname",
+        "bio",
+        "avatar",
+        "visibility",
+        "public_nickname",
+      ].some((key) => previous[key] !== value[key]);
       return {
         mine: value,
         visibility: changedProfile
-          ? [previous.visibility, value.visibility]
+          ? [
+              previous.visibility,
+              value.visibility,
+              ...(previous.public_nickname || value.public_nickname
+                ? ["everyone"]
+                : []),
+            ]
           : [],
       };
     });
@@ -390,7 +405,7 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
       ...new Set(
         usernames.map((name) => {
           check(typeof name === "string");
-          return username(name.replace(/^@/, ""));
+          return lookupName(name.replace(/^@/, ""));
         }),
       ),
     ];

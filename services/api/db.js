@@ -101,7 +101,7 @@ export async function migrate(pool) {
 export async function ready(pool) {
   const { rows } = await pool.query(
     `SELECT version FROM public.gyert_schema
-       WHERE version='008_expiry.sql' AND to_regclass('public.visible_messages') IS NOT NULL AND to_regclass('public.account_numbers') IS NOT NULL AND to_regclass('public.rooms') IS NOT NULL AND to_regclass('public.gifts') IS NOT NULL
+       WHERE version='009_founder.sql' AND to_regclass('public.provisioned_handles') IS NOT NULL AND to_regclass('public.visible_messages') IS NOT NULL AND to_regclass('public.account_numbers') IS NOT NULL AND to_regclass('public.rooms') IS NOT NULL AND to_regclass('public.gifts') IS NOT NULL
          AND to_regclass('public.messages') IS NOT NULL
          AND to_regclass('public.sessions') IS NOT NULL
          AND to_regclass('public.profiles') IS NOT NULL

@@ -79,7 +79,7 @@ export async function createApp(pool, env) {
   const secured = auth(app, deps);
   dialogs(app, deps, secured);
   keys(app, deps, secured);
-  calls(app, deps, secured);
+  calls(app, deps, secured, env);
   rooms(app, deps, secured);
   profiles(app, deps, secured);
   attachments(app, deps, secured);
@@ -121,7 +121,7 @@ export async function createApp(pool, env) {
     app.get(path, page);
   for (const path of ["/:username", "/u/:username"])
     app.get(path, async (r, reply) => {
-      check(/^[a-z][a-z0-9]{4,31}$/i.test(r.params.username), 404);
+      check(/^(?:dev|[a-z][a-z0-9]{4,31})$/i.test(r.params.username), 404);
       return page(r, reply);
     });
   for (const file of [

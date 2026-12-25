@@ -159,3 +159,114 @@ img.avatar {
 .account-links button:hover {
   background: var(--tint);
 }
+.share-profile > summary {
+  color: var(--accent);
+  width: fit-content;
+  margin: auto;
+  font-size: 0.9rem;
+}
+.share-profile[open] {
+  padding: 6px 10px 13px;
+  border-radius: 17px;
+  background: var(--group, var(--paper));
+  margin-top: 6px;
+}
+.share-profile small {
+  display: block;
+  padding-inline: 6px;
+}
+.people-list {
+  gap: 0;
+}
+.people-letter {
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--mute);
+  padding: 8px 11px 6px;
+}
+.people-list .people-entry {
+  position: relative;
+  background: var(--group, var(--paper));
+  border-radius: 0;
+  padding: 10px 14px;
+  gap: 11px;
+  font-weight: 500;
+}
+.people-list .people-entry:hover {
+  background: var(--tint);
+}
+.people-entry .profile-name {
+  flex: 1;
+  gap: 2px;
+}
+.people-entry .profile-name > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.people-entry .profile-name strong {
+  font-weight: 600;
+}
+.people-entry .avatar {
+  width: 44px;
+  height: 44px;
+}
+.people-entry > span:last-child {
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--mute);
+  opacity: 0.65;
+}
+.people-letter + .people-entry {
+  border-start-start-radius: 17px;
+  border-start-end-radius: 17px;
+}
+.people-entry:last-child,
+.people-entry:has(+ .people-letter) {
+  border-end-start-radius: 17px;
+  border-end-end-radius: 17px;
+}
+.people-entry:has(+ .people-entry):after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 69px;
+  background: var(--line, var(--edge));
+  height: 1px;
+}
+.people-empty {
+  display: grid;
+  gap: 7px;
+  text-align: center;
+  padding: 22px;
+  line-height: 1.36;
+}
+.people-empty strong {
+  letter-spacing: -0.015em;
+  font-size: 1.16rem;
+}
+.import-names.secondary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 500;
+  text-align: left;
+  background: var(--group, var(--paper));
+  border-radius: 17px;
+  padding: 10px 14px;
+}
+.import-names:before {
+  content: "+";
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-weight: 400;
+  font-size: 1.4rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .share-profile[open] > .account-links {
+    animation: people-appear 0.23s ease-out;
+  }
+}

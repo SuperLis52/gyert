@@ -1,7 +1,14 @@
 import { removeProfiles } from "./profiles.js";
 import argon from "argon2";
 import { transaction } from "./db.js";
-import { check, random, username, uuid, passwordOptions } from "./security.js";
+import {
+  check,
+  random,
+  lookupName,
+  username,
+  uuid,
+  passwordOptions,
+} from "./security.js";
 
 const cookie = "__Host-gyert";
 const cookieOpts = {
@@ -62,9 +69,9 @@ export function auth(
       !password.includes("\0")
     );
   }
-  function credentials(r) {
+  function credentials(r, login = false) {
     limit("auth:" + r.ip, 15);
-    const name = username(r.body?.username);
+    const name = (login ? lookupName : username)(r.body?.username);
     const password = r.body?.password;
     check(validPassword(password));
     limit("name:" + name, 8);
@@ -182,7 +189,7 @@ export function auth(
     return hash;
   }
   app.post("/api/v1/auth/login", async (r, reply) => {
-    const { name, password } = credentials(r);
+    const { name, password } = credentials(r, true);
     const { rows } = await pool.query(
       "SELECT id,username,password_hash FROM users JOIN identities ON user_id=id WHERE username=$1",
       [name],

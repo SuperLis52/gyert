@@ -3,7 +3,7 @@ import { mayMessage } from "./profiles.js";
 import { linkAttachment } from "./attachments.js";
 import { validateCipher } from "./keys.js";
 import { transaction } from "./db.js";
-import { check, uuid, username } from "./security.js";
+import { check, uuid, lookupName } from "./security.js";
 
 function number(value, min = 0, max = 2147483647) {
   check(
@@ -39,7 +39,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
     }
     const { rows } = await pool.query(
       "SELECT id,username FROM users WHERE username=$1 AND id<>$2 AND EXISTS(SELECT 1 FROM identities WHERE user_id=users.id)",
-      [username(r.body?.username), r.user.id],
+      [lookupName(r.body?.username), r.user.id],
     );
     check(rows.length, 404);
     return rows[0];

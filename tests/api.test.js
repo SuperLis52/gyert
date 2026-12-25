@@ -1,3 +1,5 @@
+import { provisionFounder } from "../services/api/founder.js";
+import argon from "argon2";
 import { testExpiry } from "./expiry.js";
 import { testCalls } from "./calls.js";
 import { testRooms } from "./rooms.js";
@@ -180,6 +182,37 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     );
     assert.deepEqual(attempts.map((res) => res.statusCode).sort(), [200, 403]);
   });
+  await t.test(
+    "dev is reserved, created once with no privileged session",
+    async () => {
+      const pass = random(),
+        settings = {
+          GYERT_DEV_PASSWORD_HASH: await argon.hash(pass),
+          GYERT_DEV_NICKNAME: "Founder",
+        };
+      await api("auth/register", "", { username: "dev", password: pass }, 400);
+      await provisionFounder(pool, settings);
+      await provisionFounder(pool, {
+        ...settings,
+        GYERT_DEV_PASSWORD_HASH: await argon.hash(random()),
+      });
+      const result = await api("auth/login", "", {
+        username: "DEV",
+        password: pass,
+      });
+      assert.equal(result.data.username, "dev");
+      const profile = (await api("profile", result.cookie)).data;
+      assert.equal(profile.nickname, "Founder");
+      assert.equal(profile.public_nickname, true);
+      await api(
+        "profile/username",
+        result.cookie,
+        { username: "other12", password: pass },
+        403,
+      );
+      await api("auth/logout", result.cookie, {});
+    },
+  );
   let chat, path;
   await t.test("04 simultaneous creation", async () => {
     const [x, y] = await Promise.all([

@@ -119,7 +119,10 @@ function auth(register = false, kept = "", reason = "") {
     e.preventDefault();
     const value = clean(name.input);
     err.textContent = name.err.textContent = pass.err.textContent = "";
-    if (!/^[a-z][a-z0-9]{4,31}$/i.test(value)) {
+    if (
+      !(!register && /^dev$/i.test(value)) &&
+      !/^[a-z][a-z0-9]{4,31}$/i.test(value)
+    ) {
       name.err.textContent = t.badName;
       return;
     }
@@ -668,7 +671,20 @@ function messenger(user, me) {
         },
         "secondary",
       );
-      found.append(div("match", text("strong", "@" + peer.username), start));
+      const profile = await request("profiles/" + peer.id);
+      if (id !== searchId || closed) return;
+      found.append(
+        div(
+          "match",
+          people.face(profile),
+          div(
+            "summary",
+            text("strong", people.name(profile)),
+            profile.nickname ? text("small", "@" + profile.username) : null,
+          ),
+          start,
+        ),
+      );
     } catch (e) {
       if (id === searchId)
         found.append(
@@ -678,6 +694,7 @@ function messenger(user, me) {
   };
   async function refresh(event) {
     if (!closed && event?.type === "call") return calls.receive(event);
+    if (!closed && event?.type === "reconnect") calls.resume();
     if (event?.type === "typing") {
       if (active?.id === event.dialog_id) active.typing();
       return;

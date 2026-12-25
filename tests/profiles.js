@@ -8,6 +8,7 @@ const photo =
   "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX/2wBDAQwNDREPESESEiFFLicuRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUX/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJEAD//Z";
 const defaults = {
   nickname: "",
+  public_nickname: false,
   bio: "",
   avatar: null,
   visibility: "contacts",
@@ -135,6 +136,14 @@ export async function testProfiles({
         ...hidden,
         contact: true,
       });
+      await edit({ public_nickname: true });
+      assert.deepEqual(await one(c, a), {
+        ...a.data,
+        ...hidden,
+        nickname: shown.nickname,
+        contact: false,
+      });
+      await edit({ public_nickname: false });
       await edit({ visibility: "everyone" });
       assert.deepEqual(await one(c, a), {
         ...a.data,

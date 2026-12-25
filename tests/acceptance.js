@@ -375,6 +375,7 @@ async function run() {
   await left.locator(".edit-profile").click();
   await left.locator("input[name=nickname]").fill("Север");
   await left.locator("textarea[name=bio]").fill("Синхронизация");
+  await left.locator("input[name=public_nickname]").check();
   await left.locator(".photo-input").setInputFiles(picture);
   await expect(left.locator(".portrait-preview img")).toBeVisible();
   await left.locator(".save-profile").click();
@@ -395,6 +396,7 @@ async function run() {
   await left.keyboard.press("Escape");
   await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
+  await expect(again.locator(".row")).toContainText("Север", { timeout });
   stage = "pair-device";
   await left.locator(".backup-group>summary").click();
   const backupPass = random();
