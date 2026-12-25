@@ -21,7 +21,7 @@ async function memoryPool(t) {
 
 // The workflow creates a throwaway PostgreSQL container. Never touch the
 // database used concurrently by the API tests or use a deployment URL.
-async function ciPool(t) {
+async function ciPool(t, transfer = false) {
   const password = process.env.POSTGRES_PASSWORD;
   assert.ok(/^[a-f0-9]{64}$/.test(password));
   assert.ok(
@@ -38,11 +38,18 @@ async function ciPool(t) {
   const admin = new pg.Client({ ...options, database: "postgres" });
   await admin.connect();
   try {
-    await admin.query("CREATE DATABASE gyert_ci_snapshot TEMPLATE template0");
+    await admin.query(
+      transfer
+        ? "CREATE DATABASE gyert_ci_transfer TEMPLATE template0"
+        : "CREATE DATABASE gyert_ci_snapshot TEMPLATE template0",
+    );
   } finally {
     await admin.end();
   }
-  const pool = new pg.Pool({ ...options, database: "gyert_ci_snapshot" });
+  const pool = new pg.Pool({
+    ...options,
+    database: transfer ? "gyert_ci_transfer" : "gyert_ci_snapshot",
+  });
   t.after(() => pool.end());
   return pool;
 }
@@ -259,3 +266,50 @@ if (process.env.GITHUB_ACTIONS === "true" && process.env.CI_DATABASE_URL) {
     await upgrade(await ciPool(t));
   });
 }
+
+test("number transfer pins identities, rolls back failures and preserves historical links", async (t) => {
+  const { transferNumber } = await import("../services/api/transfer.js");
+  const pool =
+    process.env.GITHUB_ACTIONS === "true" && process.env.CI_DATABASE_URL
+      ? await ciPool(t, true)
+      : await memoryPool(t);
+  await migrate(pool);
+  await pool.query(
+    "INSERT INTO users(username) SELECT 'owner'||g FROM generate_series(1,26) g; INSERT INTO users(username) VALUES('dev'); INSERT INTO identities SELECT id,'example' FROM users",
+  );
+  const ids = (
+    await pool.query("SELECT user_id FROM account_numbers ORDER BY number")
+  ).rows.map((r) => r.user_id);
+  const pins = ids[0] + ":" + ids[26];
+  await assert.rejects(
+    transferNumber(pool, ids[1] + ":" + ids[26]),
+    /mismatch/,
+  );
+  await pool.query("INSERT INTO account_number_aliases VALUES(27,$1)", [
+    ids[26],
+  ]);
+  await assert.rejects(transferNumber(pool, pins), /duplicate key/);
+  assert.equal((await pool.query("SELECT * FROM identities")).rows.length, 27);
+  await pool.query("DELETE FROM account_number_aliases");
+  await transferNumber(pool, pins);
+  await transferNumber(pool, pins);
+  assert.equal((await pool.query("SELECT * FROM identities")).rows.length, 26);
+  assert.equal(
+    (await pool.query("SELECT user_id FROM account_numbers WHERE number=1"))
+      .rows[0].user_id,
+    ids[26],
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT user_id FROM account_number_aliases WHERE number=27",
+      )
+    ).rows[0].user_id,
+    ids[26],
+  );
+  assert.equal(
+    (await pool.query("SELECT user_id FROM gyert_number_backup.identities"))
+      .rows[0].user_id,
+    ids[0],
+  );
+});

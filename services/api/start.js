@@ -1,3 +1,4 @@
+import { transferNumber } from "./transfer.js";
 import { provisionFounder } from "./founder.js";
 import { purgeExpiredAttachments } from "./attachments.js";
 import { serviceDatabase } from "./connection.js";
@@ -17,6 +18,7 @@ async function start() {
   pool.on("error", () => console.error("database connection interrupted"));
   await migrate(pool);
   await provisionFounder(pool, process.env);
+  await transferNumber(pool, process.env.GYERT_NUMBER_TRANSFER);
   const app = await createApp(pool, process.env);
   const cleanup = setInterval(() => {
     purgeExpiredAttachments(pool).catch(() =>

@@ -243,24 +243,6 @@ export function auth(
   app.post("/api/v1/auth/logout", secured, async (r, reply) =>
     revoke(r, reply, r.user.session),
   );
-  async function removeAccount(c, user) {
-    await removeProfiles(c, user);
-    await c.query("DELETE FROM identities WHERE user_id=$1", [user]);
-    await c.query("DELETE FROM public_keys WHERE user_id=$1", [user]);
-    await c.query(
-      "DELETE FROM read_cursors WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
-      [user],
-    );
-    await c.query(
-      "DELETE FROM messages WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
-      [user],
-    );
-    await c.query("DELETE FROM dialogs WHERE $1 IN(lo,hi)", [user]);
-    await c.query(
-      "UPDATE users SET username='gone'||substr(replace(id::text,'-',''),1,28) WHERE id=$1",
-      [user],
-    );
-  }
   async function confirmedMutation(r, action) {
     const user = r.user.id;
     limit("confirm:" + user, 8);
@@ -309,4 +291,23 @@ export function auth(
     confirmedMutation(r, "revoke"),
   );
   return secured;
+}
+
+export async function removeAccount(c, user) {
+  await removeProfiles(c, user);
+  await c.query("DELETE FROM identities WHERE user_id=$1", [user]);
+  await c.query("DELETE FROM public_keys WHERE user_id=$1", [user]);
+  await c.query(
+    "DELETE FROM read_cursors WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
+    [user],
+  );
+  await c.query(
+    "DELETE FROM messages WHERE dialog_id IN (SELECT dialog_id FROM members WHERE user_id=$1)",
+    [user],
+  );
+  await c.query("DELETE FROM dialogs WHERE $1 IN(lo,hi)", [user]);
+  await c.query(
+    "UPDATE users SET username='gone'||substr(replace(id::text,'-',''),1,28) WHERE id=$1",
+    [user],
+  );
 }

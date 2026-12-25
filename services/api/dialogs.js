@@ -31,7 +31,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
           /^[1-9][0-9]{0,17}$/.test(r.body.number),
       );
       const { rows } = await pool.query(
-        "SELECT u.id,u.username FROM users u JOIN account_numbers n ON n.user_id=u.id JOIN identities i ON i.user_id=u.id WHERE n.number=$1 AND u.id<>$2",
+        "SELECT u.id,u.username FROM users u JOIN account_numbers n ON n.user_id=u.id JOIN identities i ON i.user_id=u.id WHERE (n.number=$1 OR EXISTS(SELECT 1 FROM account_number_aliases a WHERE a.user_id=u.id AND a.number=$1)) AND u.id<>$2",
         [r.body.number, r.user.id],
       );
       check(rows.length, 404);
