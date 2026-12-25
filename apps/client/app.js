@@ -217,6 +217,31 @@ function messenger(user, me) {
   find.type = "submit";
   const searchBox = el("form", { className: "search" }, search, find);
   const found = div("found");
+  const tab = (glyph, label, fn, cls) => {
+    const b = icon(glyph, fn, "dock-tab " + cls, label);
+    b.append(text("span", label));
+    return b;
+  };
+  const chatsTab = tab(
+    "chats",
+    "Чаты",
+    () => {
+      search.value = "";
+      searchId++;
+      found.replaceChildren();
+      list.scrollTop = 0;
+      drawList();
+    },
+    "dock-chats",
+  );
+  chatsTab.setAttribute("aria-current", "page");
+  const dock = el(
+    "nav",
+    { className: "self dock", ariaLabel: "Разделы Gyert" },
+    tab("contacts", "Контакты", () => people.contacts(), "dock-contacts"),
+    chatsTab,
+    tab("profile", "Профиль", profile, "selfname"),
+  );
   const side = el(
     "aside",
     {},
@@ -224,7 +249,7 @@ function messenger(user, me) {
       "top",
       mark(),
       text("h1", t.chats),
-      icon("contacts", () => people.contacts(), "icon", t.contacts),
+      theme(),
       icon("newChat", () => {
         search.focus();
         search.select();
@@ -243,12 +268,7 @@ function messenger(user, me) {
     network,
     err,
     list,
-    div(
-      "self",
-      button("@" + user.username, profile, "selfname"),
-      theme(),
-      icon("settings", profile, "icon", t.settings),
-    ),
+    dock,
   );
   const panel = el("section", { className: "panel" });
   const dialog = el("dialog");
@@ -285,7 +305,11 @@ function messenger(user, me) {
       const mine = people.mine();
       side
         .querySelector(".selfname")
-        .replaceChildren(people.face(mine), text("strong", people.name(mine)));
+        .replaceChildren(
+          people.face(mine),
+          text("span", "Профиль"),
+          text("span", people.name(mine), "dock-name"),
+        );
       drawList();
       active?.updateTitle();
     },
@@ -480,7 +504,7 @@ function messenger(user, me) {
     dialog.replaceChildren(
       div(
         "top",
-        text("h2", "Настройки", "settings-heading"),
+        text("h2", "Профиль", "settings-heading"),
         icon("close", () => dialog.close()),
       ),
       people.dashboard(),
@@ -671,7 +695,13 @@ function messenger(user, me) {
         },
         "secondary",
       );
-      const profile = await request("profiles/" + peer.id);
+      const remote = await request("profiles/" + peer.id);
+      const entry = people.find(peer.id, peer.username);
+      const profile = {
+        ...remote,
+        alias: entry.alias,
+        ownPhoto: entry.ownPhoto,
+      };
       if (id !== searchId || closed) return;
       found.append(
         div(
@@ -680,7 +710,9 @@ function messenger(user, me) {
           div(
             "summary",
             text("strong", people.name(profile)),
-            profile.nickname ? text("small", "@" + profile.username) : null,
+            profile.alias || profile.nickname
+              ? text("small", "@" + profile.username)
+              : null,
           ),
           start,
         ),
@@ -880,7 +912,7 @@ function messenger(user, me) {
             "small",
             typingUntil > Date.now()
               ? "печатает…"
-              : p.nickname
+              : p.nickname || p.alias
                 ? "@" + p.username
                 : "Настройки чата",
           ),

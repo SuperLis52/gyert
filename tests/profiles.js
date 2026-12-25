@@ -182,6 +182,13 @@ export async function testProfiles({
   await t.test(
     "private portraits are encrypted only to the viewer and scoped to their address book",
     async () => {
+      const alias = await protectPortrait(alice, b.data.id, null, "Собеседник");
+      assert.ok(!alias.includes("Собеседник"));
+      assert.deepEqual(await readPortrait(alice, b.data.id, alias, true), {
+        ownPhoto: null,
+        alias: "Собеседник",
+      });
+      await assert.rejects(readPortrait(bob, a.data.id, alias, true));
       const portrait = await protectPortrait(alice, b.data.id, photo);
       const wrong = await protectPortrait(bob, a.data.id, photo);
       const shared = await seal(

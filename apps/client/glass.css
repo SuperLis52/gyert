@@ -635,3 +635,118 @@ gyert-clip.listening {
     transition: none;
   }
 }
+
+/* A single glass rail with three stable tap targets. */
+aside .dock {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin: 8px 12px max(10px, env(safe-area-inset-bottom));
+  padding: 5px;
+  border-radius: 33px;
+  background: color-mix(in srgb, var(--group) 82%, transparent);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 6px 24px #06386b15,
+    inset 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+  backdrop-filter: blur(30px) saturate(160%);
+}
+.dock:before {
+  content: "";
+  position: absolute;
+  inset: 5px auto 5px 5px;
+  width: calc((100% - 10px) / 3);
+  background: var(--tint);
+  box-shadow: inset 0 1px var(--rim);
+  border-radius: 29px;
+  transform: translateX(100%);
+  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.25, 1.12);
+  z-index: -1;
+}
+.dock:has(.dock-contacts:active):before,
+.shell:has(dialog[open] .contact-search) .dock:before {
+  transform: none;
+}
+.dock:has(.selfname:active):before,
+.shell:has(dialog[open] .settings-heading) .dock:before {
+  transform: translateX(200%);
+}
+.dock .dock-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 3px 0;
+  border-radius: 28px;
+  background: transparent;
+  color: var(--sub);
+  font: 600 0.72rem/1.2 system-ui;
+}
+.dock .dock-tab:active {
+  transform: scale(0.94);
+}
+.dock .dock-tab svg,
+.dock .selfname .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 0.64rem;
+  flex: none;
+}
+.dock .dock-tab svg {
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dock .dock-chats,
+.shell:has(dialog[open] .contact-search) .dock-contacts,
+.shell:has(dialog[open] .settings-heading) .selfname {
+  color: var(--accent);
+}
+.shell:has(dialog[open] :is(.settings-heading, .contact-search)) .dock-chats {
+  color: var(--sub);
+}
+.dock-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.developer-mark {
+  display: inline-flex;
+  justify-self: center;
+  gap: 5px;
+  align-items: center;
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--tint);
+  padding: 4px 10px;
+  border-radius: 18px;
+}
+.profile-summary .share-profile {
+  margin-top: 7px;
+}
+.profile-summary .avatar {
+  border: 3px solid var(--group);
+  box-shadow:
+    0 0 0 2px #40bdf7,
+    0 8px 26px #038ce426;
+}
+.profile-summary .gallery-link {
+  font-size: 0.84rem;
+  color: var(--sub);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock:before {
+    transition: none;
+  }
+}

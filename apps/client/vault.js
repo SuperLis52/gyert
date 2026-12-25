@@ -172,16 +172,16 @@ export async function openMessage(me, to, row) {
 
 // A contact portrait belongs to the viewer. Bind the decrypted value to the
 // viewer and the contact before rendering it. The server sees only armor.
-export async function protectPortrait(me, peer, data) {
+export async function protectPortrait(me, peer, data, alias = "") {
   return pgp.encrypt({
     message: await pgp.createMessage({
-      text: JSON.stringify(["portrait-1", me.id, peer, data]),
+      text: JSON.stringify(["portrait-1", me.id, peer, data, alias]),
     }),
     encryptionKeys: me.pub,
     signingKeys: me.secret,
   });
 }
-export async function readPortrait(me, peer, armor) {
+export async function readPortrait(me, peer, armor, includeName = false) {
   const { data, signatures } = await pgp.decrypt({
     message: await pgp.readMessage({ armoredMessage: armor }),
     decryptionKeys: me.secret,
@@ -191,15 +191,18 @@ export async function readPortrait(me, peer, armor) {
   });
   if (signatures.length !== 1) throw Error();
   await signatures[0].verified;
-  const [kind, owner, id, jpeg] = JSON.parse(data);
+  const [kind, owner, id, jpeg, alias = ""] = JSON.parse(data);
   if (
     kind !== "portrait-1" ||
     owner !== me.id ||
     id !== peer ||
-    !validPortrait(jpeg)
+    typeof alias !== "string" ||
+    alias.length > 48 ||
+    /[\p{Cc}\p{Bidi_Control}]/u.test(alias) ||
+    (!(jpeg === null && alias) && !validPortrait(jpeg))
   )
     throw Error();
-  return jpeg;
+  return includeName ? { ownPhoto: jpeg, alias } : jpeg;
 }
 export function validPortrait(value) {
   return (

@@ -56,12 +56,12 @@ export function createPeople({
   const deviceKey = "notify:" + user.id;
   const mine = () => self;
   const find = (id, username) => book.get(id) || { id, username };
-  const name = (p) => p.nickname || "@" + p.username;
+  const name = (p) => p.alias || p.nickname || "@" + p.username;
   function face(p) {
     const src = p.ownPhoto || p.avatar;
     return validPortrait(src)
       ? el("img", { src, alt: "", className: "avatar" })
-      : avatar(p.nickname || p.username);
+      : avatar(p.alias || p.nickname || p.username);
   }
   function identity(p) {
     return div(
@@ -70,7 +70,18 @@ export function createPeople({
       div(
         "profile-name",
         text("strong", name(p)),
-        p.nickname ? text("small", "@" + p.username) : null,
+        p.username === "dev"
+          ? el(
+              "span",
+              {
+                className: "developer-mark",
+                title: "Основатель и разработчик Gyert",
+              },
+              el("img", { src: "/mark.svg", alt: "", width: 19, height: 19 }),
+              "Основатель",
+            )
+          : null,
+        p.alias || p.nickname ? text("small", "@" + p.username) : null,
       ),
       p.bio ? text("p", p.bio) : null,
     );
@@ -87,10 +98,12 @@ export function createPeople({
         if (p.private_avatar) {
           const old = book.get(p.id);
           try {
-            p.ownPhoto =
-              old?.private_avatar === p.private_avatar
-                ? old.ownPhoto
-                : await readPortrait(me, p.id, p.private_avatar);
+            const local =
+              old?.private_avatar === p.private_avatar &&
+              old.alias !== undefined
+                ? { ownPhoto: old.ownPhoto, alias: old.alias }
+                : await readPortrait(me, p.id, p.private_avatar, true);
+            Object.assign(p, local);
           } catch {
             /* Ignore an invalid override, preserving the public avatar. */
           }
@@ -364,6 +377,13 @@ export function createPeople({
       maxLength: 48,
       placeholder: "Как тебя называть?",
     });
+    const alias = el("input", {
+      name: "alias",
+      value: p.alias || "",
+      maxLength: 48,
+      placeholder: p.nickname || "@" + p.username,
+      autocomplete: "off",
+    });
     const shareName = nicknameSwitch(
       Boolean(p.public_nickname) || (!p.nickname && p.visibility !== "nobody"),
     );
@@ -381,7 +401,7 @@ export function createPeople({
       },
       "danger",
     );
-    remove.hidden = !(original || peer?.private_avatar);
+    remove.hidden = !original;
     function preview() {
       picture.replaceChildren(
         face({
@@ -396,9 +416,13 @@ export function createPeople({
       t.save,
       async (btn) => {
         if (peer) {
-          const private_avatar = photo
-            ? await protectPortrait(me, p.id, photo)
-            : null;
+          const custom = alias.value
+            .trim()
+            .replace(/[\p{Cc}\p{Bidi_Control}]/gu, "");
+          const private_avatar =
+            photo || custom
+              ? await protectPortrait(me, p.id, photo || null, custom)
+              : null;
           await request("contacts", { peer_id: p.id, private_avatar });
           await load();
         } else
@@ -413,7 +437,7 @@ export function createPeople({
       "primary save-profile",
     );
     const problem = view(
-      peer ? t.profileOnly : t.myData,
+      peer ? "Изменить контакт" : t.myData,
       back,
       picture,
       picker,
@@ -422,7 +446,16 @@ export function createPeople({
       text("small", t.pictureHint),
       ...(peer
         ? [
-            text("p", t.privateNote),
+            el(
+              "label",
+              {},
+              "Имя в контактах",
+              alias,
+              text(
+                "small",
+                "Видно только тебе. Очисти поле, чтобы вернуть имя из профиля.",
+              ),
+            ),
             !p.contact
               ? text("small", "При сохранении собеседник добавится в контакты.")
               : null,
@@ -629,7 +662,7 @@ export function createPeople({
       verifyCallback ? "Настройки чата" : "Профиль",
       verifyCallback ? null : contacts,
       identity(p),
-      p.ownPhoto ? text("small", t.profileOnly) : null,
+
       verifyCallback
         ? button(
             "Сверить ключи",
@@ -649,7 +682,7 @@ export function createPeople({
           ),
       toggle,
       button(
-        p.private_avatar ? t.changePrivate : t.usePrivate,
+        "Изменить контакт",
         () => edit(p, again),
         "secondary private-photo",
       ),
@@ -669,11 +702,13 @@ export function createPeople({
         .filter(
           (p) =>
             p.contact &&
-            (name(p) + " @" + p.username).toLowerCase().includes(query),
+            (name(p) + " " + (p.nickname || "") + " @" + p.username)
+              .toLowerCase()
+              .includes(query),
         )
         .sort((a, b) =>
-          (a.nickname || a.username).localeCompare(
-            b.nickname || b.username,
+          (a.alias || a.nickname || a.username).localeCompare(
+            b.alias || b.nickname || b.username,
             t.locale,
             { sensitivity: "base" },
           ),
@@ -682,9 +717,9 @@ export function createPeople({
       let previous;
       for (const p of matches) {
         const initial =
-          Array.from((p.nickname || p.username).trim())[0]?.toLocaleUpperCase(
-            t.locale,
-          ) || "#";
+          Array.from(
+            (p.alias || p.nickname || p.username).trim(),
+          )[0]?.toLocaleUpperCase(t.locale) || "#";
         const group = /^\p{Letter}$/u.test(initial) ? initial : "#";
         if (group !== previous) {
           nodes.push(text("h3", group, "people-letter"));
@@ -696,7 +731,7 @@ export function createPeople({
           div(
             "profile-name",
             text("strong", name(p)),
-            p.nickname ? text("small", "@" + p.username) : null,
+            p.alias || p.nickname ? text("small", "@" + p.username) : null,
           ),
           el("span", { ariaHidden: "true" }, "›"),
         );

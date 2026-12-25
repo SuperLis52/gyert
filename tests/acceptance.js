@@ -230,7 +230,11 @@ async function run() {
   }
   await left.locator(".panel .icon").click();
   await expect(left.locator("aside")).toBeVisible();
-  await left.locator(".self .icon").first().click();
+  await left.locator(".dock-contacts").click();
+  await expect(left.locator(".contact-search")).toBeVisible();
+  await left.keyboard.press("Escape");
+  await left.locator(".dock-chats").click();
+  await left.locator("aside > .top .icon").first().click();
   await expect(left.locator("html")).toHaveAttribute("data-theme", "dark");
   await left.locator(".row").click();
   await expect(left.locator("textarea")).toBeVisible();
@@ -387,6 +391,7 @@ async function run() {
   await left.locator(".row").click();
   await left.locator(".person-title").click();
   await left.locator(".private-photo").click();
+  await left.locator("input[name=alias]").fill("Собеседник");
   await left.locator(".photo-input").setInputFiles(picture);
   await expect(left.locator(".portrait-preview img")).toBeVisible();
   await left.locator(".save-profile").click();
@@ -438,6 +443,9 @@ async function run() {
     ci ? "history-120" : "offline-2",
   );
   await expect(paired.locator(".person-title img.avatar")).toBeVisible({
+    timeout,
+  });
+  await expect(paired.locator(".person-title")).toContainText("Собеседник", {
     timeout,
   });
   await expect(paired.locator(".selfname")).toContainText("Север", { timeout });
