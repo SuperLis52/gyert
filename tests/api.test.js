@@ -75,6 +75,7 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     SESSION_SECRET: random(),
     OWNER_SECRET: random(),
     INVITE_ONLY: "true",
+    GYERT_TEST_MARKET: "1",
   };
   let app = await createApp(pool, env);
   t.after(async () => {
@@ -82,6 +83,63 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     await app.close();
     await pool.end();
   });
+  await t.test(
+    "Paused marketplace keeps NFT metadata but exposes no issuer, bids or wallet",
+    async () => {
+      const paused = await createApp(pool, {
+        ...env,
+        GYERT_TEST_MARKET: undefined,
+      });
+      try {
+        for (const path of [
+          "frequency",
+          "frequency/testnet",
+          "collection/developer",
+        ]) {
+          const res = await paused.inject({
+            url: "/" + path,
+            headers: { host },
+          });
+          assert.equal(res.statusCode, 302);
+          assert.equal(res.headers.location, "/");
+        }
+        for (const path of [
+          "tonconnect.js",
+          "tonconnect-manifest.json",
+          "api/v1/frequency/trials",
+        ]) {
+          assert.equal(
+            (await paused.inject({ url: "/" + path, headers: { host } }))
+              .statusCode,
+            404,
+          );
+        }
+        for (const path of ["plan", "trials"]) {
+          assert.equal(
+            (
+              await paused.inject({
+                method: "POST",
+                url: "/api/v1/frequency/" + path,
+                headers: { host, origin, "x-gyert": "1" },
+                payload: {},
+              })
+            ).statusCode,
+            404,
+          );
+        }
+        const meta = await paused.inject({
+          url: "/ton/meta/developer-001.json",
+          headers: { host },
+        });
+        assert.equal(meta.json().name, "Developer #001");
+        assert.ok(
+          meta.json().external_url.endsWith("/ton/art/developer-001.png"),
+        );
+      } finally {
+        await paused.close();
+      }
+    },
+  );
   const base = { host, origin, "x-gyert": "1" };
   async function api(
     path,

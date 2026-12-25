@@ -169,6 +169,8 @@ export function organizer({ me, dialog, chats, changed, open }) {
   }
   function filter(rows) {
     const archive = new Set(data.archive);
+    if (filterId === "unread")
+      return rows.filter((r) => r.unread && !archive.has(r.id));
     if (filterId === "archive") return rows.filter((r) => archive.has(r.id));
     const folder = data.folders.find((f) => f.id === filterId);
     if (folder) {
@@ -187,30 +189,36 @@ export function organizer({ me, dialog, chats, changed, open }) {
   function render() {
     const tabs = [
       ["", "Все"],
+      ["unread", "Непрочитанные"],
       ["archive", "Архив"],
       ...data.folders.map((f) => [f.id, f.name]),
     ];
-    const options = el(
-      "select",
-      { className: "org-filter", ariaLabel: "Фильтр диалогов" },
-      ...tabs.map(([value, name]) =>
-        el(
-          "option",
-          {
-            value,
-            selected: value === filterId,
-            className: value === "archive" ? "org-archive" : "",
-          },
+    const strip = div(
+      "folder-tabs",
+      ...tabs.map(([value, name]) => {
+        const btn = button(
           name,
-        ),
-      ),
+          () => choose(value),
+          value === "archive"
+            ? "org-archive"
+            : value === "unread"
+              ? "org-unread"
+              : "",
+        );
+        btn.setAttribute("aria-pressed", String(value === filterId));
+        return btn;
+      }),
     );
-    options.onchange = () => choose(options.value);
+    const previous = bar.firstChild?.scrollLeft || 0;
     bar.replaceChildren(
-      options,
-      button("Папки", () => manage(), "org-manage"),
-      button("Избранное", () => saved(), "org-saved"),
+      strip,
+      icon("folder", () => manage(), "org-manage", "Папки"),
+      icon("bookmark", () => saved(), "org-saved", "Избранное"),
     );
+    strip.scrollLeft = previous;
+    const active = strip.querySelector('[aria-pressed="true"]');
+    if (active && bar.isConnected)
+      active.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
   render();
   const ready = book
@@ -491,6 +499,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
   }
   return {
     bar,
+    reset: () => choose(""),
     filter,
     bind(line, row) {
       line.oncontextmenu = (e) => {

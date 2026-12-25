@@ -190,6 +190,22 @@ async function run() {
   await expect(right.locator(".bubble span")).toHaveText(value, { timeout });
   assert.equal(await right.locator(".bubble b").count(), 0);
   stage = "reply";
+  const firstBubble = right.locator(".bubble").first();
+  for (const [type, clientX] of [
+    ["pointerdown", 160],
+    ["pointermove", 99],
+    ["pointerup", 99],
+  ]) {
+    await firstBubble.dispatchEvent(type, {
+      pointerType: "touch",
+      isPrimary: true,
+      pointerId: 51,
+      clientX,
+      clientY: 122,
+    });
+  }
+  await expect(right.locator(".reply-prompt")).toContainText("<b>safe</b>");
+  await right.locator(".reply-prompt button").click();
   await right.locator(".reply").click();
   await expect(right.locator(".reply-prompt")).toContainText("<b>safe</b>");
   await right.getByRole("button", { name: t.cancelReply }).click();
@@ -231,6 +247,16 @@ async function run() {
   await observe(again);
   await again.goto(origin);
   await expect(again.locator(".row b")).toHaveText("3", { timeout });
+  await expect(again.locator(".snippet")).toContainText("offline-2", {
+    timeout,
+  });
+  await again.locator(".org-unread").click();
+  await expect(again.locator(".row b")).toHaveText("3");
+  await again.locator(".search input").fill("nobody_over_here");
+  await expect(again.locator(".row")).toHaveCount(0);
+  await again.locator(".search input").fill(a.username);
+  await expect(again.locator(".row")).toHaveCount(1);
+  await again.locator(".dock-chats").click();
   await again.locator(".row").click();
   await expect(again.locator(".bubble")).toHaveCount(6, { timeout });
   await expect(again.locator("button.quoted")).toHaveText(

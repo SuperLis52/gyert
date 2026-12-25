@@ -67,7 +67,10 @@ export async function restore(id, request, armoredKey, passphrase) {
   if (secret.getFingerprint() !== pub.getFingerprint()) throw Error();
   await store(id, secret.armor());
 }
-export async function contact(me, chat, request, expected) {
+// Looking at the list must never establish trust on first use.
+export async function contact(me, chat, request, expected, knownOnly = false) {
+  if (knownOnly && !(await store(me.id + ":" + expected)))
+    throw Error("missing");
   const { peer, armor } = await request("dialogs/" + chat + "/key");
   if (expected && expected !== peer) throw Error("changed");
   if (!armor) throw Error("missing");
@@ -78,6 +81,7 @@ export async function contact(me, chat, request, expected) {
   const key = me.id + ":" + peer;
   const pinned = await store(key);
   if (pinned && pinned !== fingerprint) throw Error("changed");
+  if (!pinned && knownOnly) throw Error("missing");
   if (!pinned) await store(key, fingerprint);
   return { pub, peer, chat };
 }

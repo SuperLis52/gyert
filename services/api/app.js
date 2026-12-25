@@ -95,14 +95,10 @@ export async function createApp(pool, env) {
           await readFile(new URL("../../apps/client/" + name, import.meta.url)),
         );
   }
-  frequency(app, deps, secured, asset);
+  frequency(app, deps, secured, asset, env.GYERT_TEST_MARKET === "1");
   const page = asset("index.html", "text/html; charset=utf-8");
   app.get("/", page);
-  app.get(
-    "/collection/developer",
-    asset("gallery.html", "text/html; charset=utf-8"),
-  );
-  app.get("/gallery.css", asset("gallery.css", "text/css"));
+  app.get("/collection/developer", (_, reply) => reply.redirect("/"));
   app.get("/id/:number", async (r, reply) => {
     check(/^[1-9][0-9]{0,17}$/.test(r.params.number), 404);
     return page(r, reply);
@@ -156,6 +152,7 @@ export async function createApp(pool, env) {
     "ui.js",
     "style.css",
     "mark.svg",
+    "drift.svg",
   ]) {
     app.get(
       "/" + file,

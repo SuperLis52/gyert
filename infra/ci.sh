@@ -26,7 +26,7 @@ docker exec db pg_dump -U postgres --format=custom --no-owner --no-acl gyert_ci 
     --single-transaction --exit-on-error --no-owner --no-acl
 node infra/restore.js
 docker build --tag gyert:ci .
-docker run -d --name gyert-ci --network gyert-test -e APP_ORIGIN -e INVITE_ONLY=false \
+docker run -d --name gyert-ci --network gyert-test -e APP_ORIGIN -e INVITE_ONLY=false -e GYERT_TEST_MARKET=1 \
   -e SESSION_SECRET -e OWNER_SECRET -e DATABASE_URL gyert:ci
 docker run -d --name tls --network gyert-test -p 127.0.0.1:9443:9443 \
   -v "$PWD/infra/Caddyfile:/etc/caddy/Caddyfile:ro" \

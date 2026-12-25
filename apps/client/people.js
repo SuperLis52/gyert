@@ -186,16 +186,6 @@ export function createPeople({
     return [
       identity(self),
       el(
-        "a",
-        {
-          href: "/frequency",
-          target: "_blank",
-          rel: "noopener",
-          className: "gallery-link",
-        },
-        "Frequency · Коллекции и имена",
-      ),
-      el(
         "details",
         { className: "share-profile" },
         text("summary", "Ссылки на профиль"),

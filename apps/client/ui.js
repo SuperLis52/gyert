@@ -1,6 +1,12 @@
 import { t } from "./ru.js";
 // Static paths only. User input is always inserted as text nodes.
 const glyphs = {
+  bookmark: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z",
+  folder:
+    "M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm0 3h18",
+  community:
+    "M4 10v4a1 1 0 0 0 1 1h3l10 4V5L8 9H5a1 1 0 0 0-1 1ZM8 9v6l2 6H7l-2-6m16-5v4",
+
   chats:
     "M21 11a9 8 0 0 1-9 8l-3-.4L4 21l1.2-4.7A8 8 0 1 1 21 11ZM8 10h8m-8 4h5",
   camera: "M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
@@ -52,8 +58,15 @@ export const mark = () =>
 export function avatar(name) {
   return text(
     "span",
-    name.slice(0, 2).toUpperCase(),
-    "avatar tint" + (name.charCodeAt(0) % 4),
+    name
+      .trim()
+      .split(/\s+/u)
+      .slice(0, 2)
+      .map((part) => [...part][0])
+      .join("")
+      .toUpperCase(),
+    "avatar tint" +
+      ([...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 0) % 7),
   );
 }
 export function field(label, props, hint) {

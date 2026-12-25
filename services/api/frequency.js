@@ -11,19 +11,7 @@ const proof = JSON.parse(
 const warning =
   "Gyert · TON Sandbox. Тестовый выпуск без рыночной стоимости, прав на аккаунты или денежного расчёта.";
 const items = new Map(catalog.map((t) => [t.id, t]));
-export function frequency(app, { pool, limit }, secured, asset) {
-  operator(app, secured, asset, limit);
-  app.get("/frequency", asset("frequency.html", "text/html; charset=utf-8"));
-  for (const f of ["catalog.js", "frequency.js", "frequency.css"])
-    app.get(
-      "/" + f,
-      asset(f, f.endsWith(".css") ? "text/css" : "text/javascript"),
-    );
-  app.get("/tonconnect-manifest.json", async () => ({
-    url: origin,
-    name: "Frequency · Gyert Testnet",
-    iconUrl: origin + "/gyert-192.png",
-  }));
+export function frequency(app, { pool, limit }, secured, asset, enabled) {
   app.get("/ton/art/:id.png", async (r, reply) => {
     const item = items.get(r.params.id);
     check(item, 404);
@@ -36,20 +24,41 @@ export function frequency(app, { pool, limit }, secured, asset) {
       return {
         name: "Gyert · " + series[id],
         image: origin + "/gyert-512.png",
-        description: warning,
-        external_link: origin + "/frequency#" + id,
+        description: enabled
+          ? warning
+          : "Gyert · Метаданные тестовой серии. Платежи и передача прав на аккаунты отключены.",
+        external_link: enabled ? origin + "/frequency#" + id : origin,
       };
     const t = items.get(id);
     check(t, 404);
     return {
       name: t.name,
       image: origin + t.image,
-      description: warning,
+      description: enabled
+        ? warning
+        : "Gyert · Метаданные тестовой серии. Платежи и передача прав на аккаунты отключены.",
       attributes: t.attributes,
-      external_url: origin + "/frequency#" + id,
+      external_url: enabled ? origin + "/frequency#" + id : origin + t.image,
       image_sha256: proof.tokens[id].sha256,
     };
   });
+  if (!enabled) {
+    for (const url of ["/frequency", "/frequency/testnet"])
+      app.get(url, (_, reply) => reply.redirect("/"));
+    return;
+  }
+  operator(app, secured, asset, limit);
+  app.get("/frequency", asset("frequency.html", "text/html; charset=utf-8"));
+  for (const f of ["catalog.js", "frequency.js", "frequency.css"])
+    app.get(
+      "/" + f,
+      asset(f, f.endsWith(".css") ? "text/css" : "text/javascript"),
+    );
+  app.get("/tonconnect-manifest.json", async () => ({
+    url: origin,
+    name: "Frequency · Gyert Testnet",
+    iconUrl: origin + "/gyert-192.png",
+  }));
   app.get("/ton/sandbox/:id", async (r) => {
     const t = items.get(r.params.id);
     check(t, 404);

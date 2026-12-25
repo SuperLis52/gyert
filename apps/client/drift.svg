@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1400" viewBox="0 0 1000 1400" fill="none">
+ <defs>
+  <linearGradient id="t" x2="1" y2=".6">
+   <stop stop-color="#267bfe" stop-opacity=".04"/>
+   <stop offset=".44" stop-color="#439fff" stop-opacity=".46"/>
+   <stop offset="1" stop-color="#00bfb9" stop-opacity=".17"/>
+  </linearGradient>
+  <path id="a" d="M-490 390C-45 1060 171 78 546 543S1013 1369 1510 696"/>
+  <g id="b">
+   <use href="#a"/>
+   <use href="#a" transform="rotate(1.7 340 350) translate(0 11)"/>
+   <use href="#a" transform="rotate(3.4 340 350) translate(0 22)"/>
+   <use href="#a" transform="rotate(5.1 340 350) translate(0 33)"/>
+   <use href="#a" transform="rotate(6.8 340 350) translate(0 44)"/>
+   <use href="#a" transform="rotate(8.5 340 350) translate(0 55)"/>
+  </g>
+  <g id="c" stroke="url(#t)" stroke-width="1.1">
+   <use href="#b"/>
+   <use href="#b" transform="rotate(10.2 340 350) translate(0 66)"/>
+   <use href="#b" transform="rotate(20.4 340 350) translate(0 132)"/>
+   <use href="#b" transform="rotate(30.6 340 350) translate(0 198)"/>
+  </g>
+ </defs>
+ <use href="#c" transform="translate(-60 -482) rotate(-23 500 700)" opacity=".46"/>
+ <use href="#c" transform="translate(1030 1740) rotate(180)" opacity=".58"/>
+</svg>

@@ -113,7 +113,7 @@ function auth(register = false, kept = "", reason = "") {
     tabs,
 
     form,
-    text("p", t.unavailable, "subtle"),
+    register ? text("p", t.unavailable, "subtle") : null,
   );
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -205,6 +205,7 @@ function messenger(user, me) {
     network = el("small", { role: "status" }),
     err = alert(),
     search = el("input", {
+      type: "search",
       placeholder: t.search,
       autocomplete: "off",
       maxLength: 90,
@@ -230,7 +231,7 @@ function messenger(user, me) {
       searchId++;
       found.replaceChildren();
       list.scrollTop = 0;
-      drawList();
+      org.reset();
     },
     "dock-chats",
   );
@@ -250,18 +251,16 @@ function messenger(user, me) {
       mark(),
       text("h1", t.chats),
       theme(),
+      icon(
+        "community",
+        () => rooms({ dialog, user, request }),
+        "community",
+        "Группы и каналы",
+      ),
       icon("newChat", () => {
         search.focus();
         search.select();
       }),
-    ),
-    div(
-      "explore",
-      button(
-        "Группы и каналы",
-        () => rooms({ dialog, user, request }),
-        "community",
-      ),
     ),
     searchBox,
     found,
@@ -281,6 +280,17 @@ function messenger(user, me) {
     again = false,
     savedScroll = 0,
     searchId = 0;
+  const previews = new Map(),
+    typingChats = new Map();
+  let previewing = false,
+    reloadPreviews = false;
+  const preference = "hide-previews:" + user.id;
+  let hidePreview = false;
+  try {
+    hidePreview = localStorage.getItem(preference) === "1";
+  } catch {
+    hidePreview = true;
+  }
   const drafts = new Map(),
     replies = new Map();
   const presence = createPresence({ user, request });
@@ -288,7 +298,10 @@ function messenger(user, me) {
     me,
     dialog,
     chats: () => chats,
-    changed: drawList,
+    changed: () => {
+      drawList();
+      loadPreviews();
+    },
     open,
   });
   side.insertBefore(org.bar, list);
@@ -299,7 +312,11 @@ function messenger(user, me) {
     request,
     dialog,
     settings: profile,
-    trustChanged: () => refresh(),
+    trustChanged: () => {
+      previews.clear();
+      drawList();
+      refresh();
+    },
     changed() {
       if (closed) return;
       const mine = people.mine();
@@ -365,10 +382,14 @@ function messenger(user, me) {
     presence.stop();
     calls.stop();
     queue.stop();
+    previews.clear();
+    for (const timeout of typingChats.values()) clearTimeout(timeout);
+    typingChats.clear();
     drafts.clear();
     replies.clear();
     window.removeEventListener("online", queue.resume);
     window.removeEventListener("beforeunload", leave);
+    window.removeEventListener("storage", preferenceChanged);
     window.removeEventListener("popstate", back);
     document.removeEventListener("visibilitychange", seen);
     history.replaceState(null, "", "/");
@@ -379,6 +400,15 @@ function messenger(user, me) {
       e.preventDefault();
       e.returnValue = true;
     }
+  }
+  function preferenceChanged(event) {
+    if (event.key !== preference) return;
+    hidePreview = event.newValue === "1";
+    const toggle = dialog.querySelector(".preview-toggle input");
+    if (toggle) toggle.checked = !hidePreview;
+    previews.clear();
+    drawList();
+    loadPreviews();
   }
   function seen() {
     if (!document.hidden) active?.read();
@@ -501,6 +531,22 @@ function messenger(user, me) {
       autocomplete: "current-password",
     });
     deletion.node.hidden = true;
+    const previewToggle = el("input", {
+      type: "checkbox",
+      role: "switch",
+      checked: !hidePreview,
+    });
+    previewToggle.onchange = () => {
+      hidePreview = !previewToggle.checked;
+      try {
+        localStorage.setItem(preference, hidePreview ? "1" : "0");
+      } catch {
+        /* Session only */
+      }
+      previews.clear();
+      drawList();
+      loadPreviews();
+    };
     dialog.replaceChildren(
       div(
         "top",
@@ -508,6 +554,12 @@ function messenger(user, me) {
         icon("close", () => dialog.close()),
       ),
       people.dashboard(),
+      el(
+        "label",
+        { className: "people-switch preview-toggle" },
+        "Текст в списке чатов",
+        previewToggle,
+      ),
       installPanel(),
       presence.setting(),
       el(
@@ -614,15 +666,126 @@ function messenger(user, me) {
     drawList();
     list.scrollTop = savedScroll;
   }
+  const version = (row) => [row.peer_id, row.last_seq, row.removed].join("/");
+  function previewText(row) {
+    if (row.blocked) return "Заблокирован";
+    if (typingChats.has(row.id)) return "печатает…";
+    if (drafts.get(row.id) || replies.has(row.id))
+      return (
+        t.draft +
+        (!hidePreview && drafts.get(row.id)
+          ? " · " + drafts.get(row.id).slice(0, 100)
+          : "")
+      );
+    if (!row.last_seq) return t.noMessages;
+    const entry = previews.get(row.id);
+    return (
+      (!hidePreview && entry?.version === version(row) && entry.value) ||
+      "Сообщение"
+    );
+  }
+  // Limit background work to the first screen. Never acknowledge a read, pin
+  // a new key, save plaintext, or preview a disappearing or legacy message.
+  async function loadPreviews() {
+    if (closed || hidePreview || document.hidden) return;
+    if (previewing) {
+      reloadPreviews = true;
+      return;
+    }
+    previewing = true;
+    try {
+      const shortlist = org
+        .filter(chats)
+        .slice(0, 12)
+        .filter((r) => r.last_seq && !r.blocked);
+      const current = new Map(shortlist.map((r) => [r.id, version(r)]));
+      for (const [id, p] of previews)
+        if (current.get(id) !== p.version) previews.delete(id);
+      const todo = shortlist.filter((r) => !previews.has(r.id));
+      async function worker() {
+        while (todo.length && !closed && !hidePreview && !document.hidden) {
+          const row = todo.shift(),
+            entry = { version: version(row), value: "" };
+          previews.set(row.id, entry);
+          try {
+            const peer = await contact(me, row.id, request, row.peer_id, true);
+            await requireTrust(me, peer);
+            if (previews.get(row.id) !== entry) continue;
+            const [m] = await request(
+              "dialogs/" + row.id + "/messages?limit=1",
+            );
+            if (
+              !m ||
+              m.seq !== row.last_seq ||
+              m.deleted ||
+              m.expires_at ||
+              m.format !== "openpgp-v1"
+            )
+              continue;
+            const { body, attachment } = await openMessage(me, peer, m);
+            const value =
+              typeof body === "string"
+                ? body.trim() || attachment?.name
+                : "Обновление в чате";
+            if (
+              !value ||
+              closed ||
+              hidePreview ||
+              previews.get(row.id) !== entry
+            )
+              continue;
+            entry.value =
+              (m.sender_id === user.id ? "Вы: " : "") +
+              [...value].slice(0, 110).join("").replace(/\s+/gu, " ");
+            const item = list.querySelector(
+              '[data-dialog="' + CSS.escape(row.id) + '"] .snippet',
+            );
+            if (
+              item &&
+              !row.blocked &&
+              version(chats.find((r) => r.id === row.id) || {}) ===
+                entry.version
+            )
+              item.textContent = previewText(row);
+          } catch {
+            if (previews.get(row.id) === entry) previews.delete(row.id);
+          }
+        }
+      }
+      await Promise.all([worker(), worker()]);
+    } finally {
+      previewing = false;
+      if (reloadPreviews) {
+        reloadPreviews = false;
+        loadPreviews();
+      }
+    }
+  }
   function drawList() {
     const pos = list.scrollTop;
+    const term = clean(search).toLocaleLowerCase(t.locale);
+    const results = org.filter(chats).filter((row) => {
+      if (!term) return true;
+      const p = people.find(row.peer_id, row.username);
+      return [p.nickname, p.alias, p.username].some((value) =>
+        value?.toLocaleLowerCase(t.locale).includes(term),
+      );
+    });
     list.replaceChildren(
-      ...org.filter(chats).map((row) => {
+      ...results.map((row) => {
         const line = button(
           "",
-          () => open(row),
+          () => {
+            if (term) {
+              search.value = "";
+              searchId++;
+              found.replaceChildren();
+            }
+            open(row);
+          },
           "row" + (active?.id === row.id ? " chosen" : ""),
         );
+        line.dataset.dialog = row.id;
         const time =
           date(row.updated_at) === date(Date.now())
             ? clock(row.updated_at)
@@ -630,20 +793,18 @@ function messenger(user, me) {
                 day: "numeric",
                 month: "short",
               });
+        const person = people.find(row.peer_id, row.username);
+        const temporary =
+          typingChats.has(row.id) || drafts.get(row.id) || replies.has(row.id);
         line.append(
-          people.face(people.find(row.peer_id, row.username)),
+          people.face(person),
           div(
             "summary",
-            text("strong", people.name(people.find(row.peer_id, row.username))),
+            text("strong", people.name(person)),
             text(
               "span",
-              row.blocked
-                ? "Заблокирован"
-                : drafts.get(row.id) || replies.has(row.id)
-                  ? t.draft
-                  : row.last_seq
-                    ? "Сообщение"
-                    : t.noMessages,
+              previewText(row),
+              "snippet" + (temporary ? " highlighted" : ""),
             ),
           ),
           div(
@@ -656,12 +817,31 @@ function messenger(user, me) {
         return line;
       }),
     );
-    if (!chats.length) list.append(text("p", t.empty, "subtle"));
+    if (!results.length) {
+      const unread = org.bar.querySelector(".org-unread[aria-pressed=true]");
+      const label = term
+        ? "Нет совпадений"
+        : unread
+          ? "Всё прочитано"
+          : chats.length
+            ? "Здесь пока пусто"
+            : "Первая переписка";
+      const tip = term
+        ? "Для поиска по точному @имени нажми на лупу."
+        : unread
+          ? "Здесь появятся новые сообщения."
+          : chats.length
+            ? "Выбери другую папку или открой все чаты."
+            : t.empty;
+      list.append(div("quiet", mark(), text("strong", label), text("p", tip)));
+    }
     list.scrollTop = pos;
   }
   search.oninput = () => {
     searchId++;
     found.replaceChildren();
+    drawList();
+    list.scrollTop = 0;
   };
   searchBox.onsubmit = async (e) => {
     e.preventDefault();
@@ -729,6 +909,20 @@ function messenger(user, me) {
     if (!closed && event?.type === "reconnect") calls.resume();
     if (event?.type === "typing") {
       if (active?.id === event.dialog_id) active.typing();
+      if (
+        !closed &&
+        chats.some((r) => r.id === event.dialog_id && !r.blocked)
+      ) {
+        clearTimeout(typingChats.get(event.dialog_id));
+        typingChats.set(
+          event.dialog_id,
+          setTimeout(() => {
+            typingChats.delete(event.dialog_id);
+            drawList();
+          }, 4200),
+        );
+        drawList();
+      }
       return;
     }
     if (!closed && ["profile.updated", "reconnect"].includes(event?.type))
@@ -746,8 +940,18 @@ function messenger(user, me) {
         reloadPeople();
       if (!initial) people.incoming(rows, chats, active?.id);
       initial = false;
+      for (const r of rows) {
+        if (
+          typingChats.has(r.id) &&
+          chats.find((c) => c.id === r.id)?.last_seq !== r.last_seq
+        ) {
+          clearTimeout(typingChats.get(r.id));
+          typingChats.delete(r.id);
+        }
+      }
       chats = rows;
       drawList();
+      loadPreviews();
       err.textContent = "";
       const current = active;
       if (current)
@@ -1078,9 +1282,9 @@ function messenger(user, me) {
       { className: "composer" },
       files.picker,
       files.attach,
+      input,
       voiceButton(dialog, files, problem),
       circleButton(dialog, files),
-      input,
       send,
     );
     let rows = [],
@@ -1251,7 +1455,15 @@ function messenger(user, me) {
             }
           : null;
         const node = bubble(msg, user.id, reply, quote);
-        actions.decorate(node, msg);
+        actions.decorate(node, msg, reply);
+        if (
+          nodes.at(-1)?.classList.contains("bubble") &&
+          nodes.at(-1).classList.contains("mine") ===
+            node.classList.contains("mine")
+        ) {
+          nodes.at(-1).classList.add("continued");
+          node.classList.add("continuation");
+        }
         if (msg.expires_at && !msg.deleted)
           node.append(
             text(
@@ -1320,6 +1532,10 @@ function messenger(user, me) {
         row.reply = undefined;
         row.verified = false;
         row.failed = false;
+        if (row.deleted) {
+          redact(row);
+          continue;
+        }
         if (row.format === "test-text-v1") continue;
         try {
           if (!peer || row.format !== "openpgp-v1") throw Error();
@@ -1489,6 +1705,7 @@ function messenger(user, me) {
     if (matchMedia("(min-width: 761px)").matches) input.focus();
   }
   back();
+  window.addEventListener("storage", preferenceChanged);
   window.addEventListener("popstate", back);
   window.addEventListener("online", queue.resume);
   window.addEventListener("beforeunload", leave);

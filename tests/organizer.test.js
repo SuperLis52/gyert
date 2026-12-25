@@ -90,9 +90,9 @@ test("local organizer saves text and filters archived chats", async (t) => {
   dialog.querySelector(".org-chat").click();
   dialog.querySelector(".org-toggle-archive").click();
   await until(() => !org.filter(chats).length);
-  const select = org.bar.querySelector(".org-filter");
-  select.value = "archive";
-  select.onchange();
+  org.bar.querySelector(".org-unread").click();
+  assert.equal(org.filter(chats).length, 0);
+  org.bar.querySelector(".org-archive").click();
   assert.deepEqual(org.filter(chats), chats);
   await org.erase();
 });

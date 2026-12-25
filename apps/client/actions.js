@@ -1,4 +1,4 @@
-import { button, div, el, icon, text } from "./ui.js";
+import { copy, button, div, el, icon, text } from "./ui.js";
 
 const key = (owner, nonce) => owner + "/" + nonce;
 const ref = (m) => key(m.sender_id, m.client_message_id);
@@ -336,6 +336,16 @@ export function chatActions({
         }),
       ),
       div("custom-react", other, custom),
+      button(
+        "Ответить",
+        () => {
+          const target = nodes.get(m.id)?.querySelector(".reply");
+          close();
+          target?.click();
+        },
+        "secondary msg-answer",
+      ),
+      m.body.trim() ? copy(m.body, "Скопировать текст") : null,
       m.body.trim() && saveText
         ? button("В избранное", () => saveText(m.body), "secondary msg-save")
         : null,
@@ -401,17 +411,33 @@ export function chatActions({
         : null,
     );
   }
-  function decorate(node, m) {
+  function decorate(node, m, reply) {
     if (!m.verified) return;
     nodes.set(m.id, node);
     node.classList.toggle("msg-selected", selected.has(m.id));
     const meta = node.querySelector(".bubble-meta");
+    let swipedUntil = 0;
+    node.onclick = (e) => {
+      if (
+        !window.matchMedia?.("(pointer: coarse)").matches ||
+        Date.now() < swipedUntil ||
+        dialog.open ||
+        e.target.closest("button,a,video,input,audio") ||
+        window.getSelection()?.toString()
+      )
+        return;
+      menu(m);
+    };
     const more = button("•••", () => menu(m), "msg-menu");
     more.setAttribute("aria-label", "Действия с сообщением");
-    let timer, origin;
+    let timer,
+      origin,
+      ready = false;
     function cancel() {
       clearTimeout(timer);
       origin = null;
+      ready = false;
+      node.classList.remove("slide", "reply-ready");
     }
     node.onpointerdown = (e) => {
       cancel();
@@ -421,7 +447,7 @@ export function chatActions({
         e.target.closest("button,a,input,video,audio")
       )
         return;
-      origin = [e.clientX, e.clientY];
+      origin = [e.clientX, e.clientY, e.pointerId];
       timer = setTimeout(() => {
         cancel();
         if (
@@ -433,13 +459,41 @@ export function chatActions({
       }, 440);
     };
     node.onpointermove = (e) => {
-      if (
-        origin &&
-        Math.hypot(e.clientX - origin[0], e.clientY - origin[1]) > 9
-      )
-        cancel();
+      if (!origin || e.pointerId !== origin[2]) return;
+      const dx = origin[0] - e.clientX,
+        dy = Math.abs(e.clientY - origin[1]);
+      if ((dy > 20 && dy > Math.abs(dx) * 0.6) || dx < -9) return cancel();
+      if (Math.hypot(dx, dy) > 9) clearTimeout(timer);
+      if (dx > 12 && dx > dy * 1.6) {
+        if (!node.hasPointerCapture?.(e.pointerId)) {
+          try {
+            node.setPointerCapture?.(e.pointerId);
+          } catch {
+            /* synthetic input */
+          }
+        }
+        node.classList.add("slide");
+      }
+      ready = dx >= 54 && dy < 42;
+      node.classList.toggle("reply-ready", ready);
     };
-    node.onpointerup = node.onpointercancel = node.onpointerleave = cancel;
+    node.onpointerup = (e) => {
+      const respond =
+        ready &&
+        origin?.[2] === e.pointerId &&
+        node.isConnected &&
+        !dialog.open &&
+        !window.getSelection()?.toString();
+      cancel();
+      if (respond) {
+        swipedUntil = Date.now() + 500;
+        reply?.();
+      }
+    };
+    node.onpointercancel =
+      node.onpointerleave =
+      node.onlostpointercapture =
+        cancel;
     node.oncontextmenu = (e) => {
       cancel();
       if (dialog.open) {
