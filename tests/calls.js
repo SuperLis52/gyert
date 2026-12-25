@@ -6,6 +6,39 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
   await t.test(
+    "Managed TURN forwards only short-lived TLS endpoints",
+    async () => {
+      const env = {
+        GYERT_CF_TURN_KEY_ID: randomUUID(),
+        GYERT_CF_TURN_TOKEN: randomUUID(),
+      };
+      const tls = "turns:turn.cloudflare.com:443?transport=tcp";
+      const grant = await relayFor(env, async (url, options) => {
+        assert.equal(new URL(url).hostname, "rtc.live.cloudflare.com");
+        assert.equal(
+          options.headers.Authorization,
+          "Bearer " + env.GYERT_CF_TURN_TOKEN,
+        );
+        assert.equal(JSON.parse(options.body).ttl, 600);
+        return Response.json({
+          iceServers: [
+            { urls: ["stun:example.org"] },
+            {
+              urls: [tls, "turns:other.example:443"],
+              username: "short",
+              credential: "temporary",
+            },
+          ],
+        });
+      })();
+      assert.deepEqual(grant, {
+        urls: [tls],
+        username: "short",
+        credential: "temporary",
+      });
+    },
+  );
+  await t.test(
     "optional TURN REST requires TLS and issues temporary pseudonymous credentials",
     () => {
       const secret = randomUUID();
@@ -114,12 +147,25 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
         unpackCall(bob, toAlice, { ...event, action: "answer" }),
       );
       await send(b, "offer", 409);
+      const recover = async (person, status = 200) =>
+        (await api("calls/answer", person.cookie, { id }, status)).data;
+      await recover(b, 404);
+      await recover(c, 404);
+      assert.deepEqual(await recover(a), {});
       await send(a, "answer", 409);
       await send(b, "answer");
       assert.deepEqual(await pending(b), {});
+      const recovered = await recover(a);
+      assert.equal(recovered.answer.body, answer);
+      assert.equal(
+        (await unpackCall(alice, toBob, recovered.answer)).description.type,
+        "answer",
+      );
+      await recover(b, 404);
       await send(b, "answer", 409);
       await send(b, "ping");
       await send(a, "ping");
+      assert.deepEqual(await recover(a), {});
       await send(b, "end", 404, { id: randomUUID() });
       await send(a, "end");
       await send(b, "ping", 404);

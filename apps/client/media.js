@@ -330,5 +330,159 @@ export function fileCard(msg, me, peer, request, dialog) {
       text("small", sizeLabel(file.size) + " · " + t.openFile),
     ),
   );
+  if (file.shape === "circle" && /^Кружок\.(mp4|webm)$/i.test(file.name))
+    return clip(msg, me, peer, request, open);
   return open;
+}
+
+// A detached message must never retain decrypted media or continue playing.
+globalThis.customElements?.define(
+  "gyert-clip",
+  class extends HTMLElement {
+    connectedCallback() {
+      this.activate?.();
+    }
+    disconnectedCallback() {
+      this.dispose?.();
+    }
+  },
+);
+function clip(msg, me, peer, request, open) {
+  const host = el("gyert-clip");
+  const video = el("video", {
+    muted: true,
+    loop: true,
+    playsInline: true,
+    preload: "metadata",
+  });
+  video.defaultMuted = true;
+  const label = text("span", "▶", "clip-state");
+  const ring = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  ring.setAttribute("viewBox", "0 0 100 100");
+  const circle = document.createElementNS(ring.namespaceURI, "circle");
+  for (const [k, v] of Object.entries({
+    cx: 50,
+    cy: 50,
+    r: 48,
+    pathLength: 100,
+    "stroke-dasharray": 100,
+    "stroke-dashoffset": 100,
+  }))
+    circle.setAttribute(k, v);
+  ring.append(circle);
+  let url,
+    busy = null,
+    visible = false,
+    expanded = false;
+  function reset() {
+    expanded = false;
+    host.classList.remove("listening");
+    video.muted = true;
+    video.loop = true;
+    video.pause();
+    label.textContent = "▶";
+  }
+  const play = button(
+    "",
+    async () => {
+      if (!url) {
+        await load();
+        if (!url) return;
+      }
+      if (expanded && !video.paused) {
+        video.pause();
+        return;
+      }
+      for (const other of document.querySelectorAll("gyert-clip.listening"))
+        if (other !== host) other.reset();
+      if (!expanded) {
+        video.currentTime = 0;
+        expanded = true;
+        host.classList.add("listening");
+      }
+      video.loop = false;
+      video.muted = false;
+      await video.play().catch(() => {
+        label.textContent = "▶";
+      });
+    },
+    "clip-play",
+  );
+  play.setAttribute("aria-label", "Воспроизвести кружок");
+  play.append(video, ring, label);
+  video.ontimeupdate = () => {
+    if (Number.isFinite(video.duration) && video.duration > 0)
+      circle.setAttribute(
+        "stroke-dashoffset",
+        String(100 - (100 * video.currentTime) / video.duration),
+      );
+  };
+  video.onplaying = () => {
+    label.textContent = video.muted ? "Без звука" : "Ⅱ";
+  };
+  video.onpause = () => {
+    label.textContent = "▶";
+  };
+  video.onended = reset;
+  function fallback() {
+    reset();
+    host.replaceWith(open);
+  }
+  video.onerror = () => {
+    if (url) fallback();
+  };
+  function load() {
+    if (url) return;
+    return (busy ??= fetchClip());
+  }
+  async function fetchClip() {
+    label.textContent = "…";
+    try {
+      const { body } = await request(
+        "dialogs/" + peer.chat + "/attachments/" + msg.attachment.id,
+      );
+      if (!host.isConnected) return;
+      const bytes = await decryptFile(me, peer, msg, body);
+      if (!host.isConnected) return;
+      const type = mediaType(bytes);
+      if (!type.startsWith("video/") || !video.canPlayType(type))
+        return fallback();
+      url = URL.createObjectURL(new Blob([bytes], { type }));
+      video.src = url;
+      label.textContent = "▶";
+    } catch {
+      if (host.isConnected) fallback();
+    } finally {
+      busy = null;
+    }
+  }
+  const auto =
+    !navigator.connection?.saveData &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const observer = new IntersectionObserver(
+    async ([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.45;
+      if (!visible) {
+        reset();
+        return;
+      }
+      if (!auto || expanded || msg.attachment.size > 1500000) return;
+      await load();
+      if (url && visible && !expanded && host.isConnected)
+        video.play().catch(() => {});
+    },
+    { threshold: [0, 0.45] },
+  );
+  host.activate = () => observer.observe(host);
+  host.reset = reset;
+  host.dispose = () => {
+    observer.disconnect();
+    reset();
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    video.removeAttribute("src");
+    video.load();
+  };
+  host.append(play);
+  return host;
 }

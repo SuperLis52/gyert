@@ -602,6 +602,25 @@ async function run() {
       q = await y.newPage(),
       u = user(),
       v = user();
+    // Lose the answer on the signalling socket. HTTPS recovery must connect both calls.
+    await p.addInitScript(() => {
+      const original = Object.getOwnPropertyDescriptor(
+        globalThis.WebSocket.prototype,
+        "onmessage",
+      );
+      Object.defineProperty(globalThis.WebSocket.prototype, "onmessage", {
+        ...original,
+        set(handler) {
+          original.set.call(this, function (e) {
+            if (JSON.parse(e.data).action === "answer") {
+              globalThis.droppedAnswer = true;
+              return;
+            }
+            handler.call(this, e);
+          });
+        },
+      });
+    });
     await Promise.all([register(p, u), register(q, v)]);
     await Promise.all([find(p, v), find(q, u)]);
     for (const kind of ["video", "audio"]) {
@@ -624,6 +643,7 @@ async function run() {
           .toBeGreaterThan(0);
         await p.locator(".call-camera").click();
       }
+      assert.ok(await p.evaluate(() => globalThis.droppedAnswer));
       await p.locator(".call-mute").click();
       await p.locator(".call-end").click();
       await expect(q.locator(".call-sheet")).toHaveCount(0, { timeout });
@@ -661,12 +681,11 @@ async function run() {
     });
     await p.locator("dialog .primary").click();
     await p.locator(".composer button[type=submit]").click();
-    await q.locator(".file-card").nth(1).click({ timeout });
+    await q.locator(".clip-play").click({ timeout });
     await expect
-      .poll(
-        () => q.locator("dialog .circle video").evaluate((v) => v.videoWidth),
-        { timeout },
-      )
+      .poll(() => q.locator("gyert-clip video").evaluate((v) => v.videoWidth), {
+        timeout,
+      })
       .toBeGreaterThan(0);
     await x.close();
     await y.close();

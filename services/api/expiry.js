@@ -29,7 +29,7 @@ export async function messageTTL(c, message, body, retry = false) {
         SELECT id FROM visible_messages
         WHERE id=$1 AND sender_id=$2 AND dialog_id=$3 AND seq<$4
           AND NOT deleted AND edit_of IS NULL AND expires_at IS NULL
-          AND format='openpgp-v1'`,
+          AND created_at>clock_timestamp()-interval '1 hour' AND format='openpgp-v1'`,
         [edit, message.sender_id, message.dialog_id, message.seq],
       );
       check(rows.length, 404);

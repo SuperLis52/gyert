@@ -95,6 +95,7 @@ export function createCalls({ me, root, request }) {
   function finish(c, reason, notify = true) {
     if (current !== c) return;
     current = null;
+    clearTimeout(c.recoverTimer);
     clearTimeout(c.timeout);
     clearInterval(c.ping);
     clearInterval(c.clock);
@@ -315,6 +316,40 @@ export function createCalls({ me, root, request }) {
       }
     }, 12000);
   }
+  async function recoverAnswer(c) {
+    if (!live(c) || c.incoming || !c.routed || c.answered || c.polling) return;
+    clearTimeout(c.recoverTimer);
+    c.polling = true;
+    try {
+      const { answer } = await request("calls/answer", { id: c.id });
+      if (answer && live(c) && !c.answered) await receive(answer);
+    } catch (e) {
+      if (!c.answered && (e.status === 404 || e.status === 403))
+        finish(c, "Звонок завершён", false);
+    } finally {
+      c.polling = false;
+      if (live(c) && !c.answered)
+        c.recoverTimer = setTimeout(() => recoverAnswer(c), 3000);
+    }
+  }
+  function connecting(c) {
+    if (c.clock) return;
+    clearTimeout(c.timeout);
+    c.status.textContent = "Соединяем…";
+    c.detail.textContent = c.relay
+      ? "Проверяем прямое соединение и ретранслятор…"
+      : "Проверяем прямое соединение…";
+    c.timeout = setTimeout(
+      () =>
+        finish(
+          c,
+          c.relay
+            ? "Не удалось соединиться даже через ретранслятор."
+            : "Нет прямого соединения. Попробуйте другую сеть. TURN недоступен.",
+        ),
+      20000,
+    );
+  }
   async function startCall(c) {
     controls(c);
     try {
@@ -339,18 +374,31 @@ export function createCalls({ me, root, request }) {
         c.local.play().catch(() => {});
       }
       c.status.textContent = "Соединяем…";
-      const { relay } = await request("dialogs/" + c.chat + "/ice", {
-        id: c.id,
-      });
+      const { relay, unavailable } = await request(
+        "dialogs/" + c.chat + "/ice",
+        {
+          id: c.id,
+        },
+      );
       await requireTrust(me, c.key);
       if (!live(c)) return;
+      c.relay = Boolean(relay);
       const iceServers = location.hostname.includes(".")
-        ? [{ urls: "stun:stun.l.google.com:19302" }]
+        ? [
+            {
+              urls: [
+                "stun:stun.l.google.com:19302",
+                "stun:stun1.l.google.com:19302",
+              ],
+            },
+          ]
         : [];
       if (relay) iceServers.push(relay);
       c.detail.textContent = relay
         ? "Ищем прямой или резервный маршрут…"
-        : "Ищем прямой маршрут…";
+        : unavailable
+          ? "Ретранслятор временно недоступен. Ищем прямой маршрут…"
+          : "Ищем прямой маршрут…";
       const pc = (c.pc = new RTCPeerConnection({
         iceServers,
         bundlePolicy: "max-bundle",
@@ -364,7 +412,7 @@ export function createCalls({ me, root, request }) {
             c,
             relay
               ? "Маршрут недоступен. Попробуйте другую сеть."
-              : "Сеть не пропускает прямой вызов. Ретранслятор не подключён.",
+              : "Сеть не пропускает прямой вызов. Ретранслятор недоступен.",
           );
         if (state === "disconnected") {
           c.status.classList.remove("call-connected");
@@ -397,7 +445,7 @@ export function createCalls({ me, root, request }) {
       // Batch ICE candidates in the signed description. No trickle over the socket.
       if (pc.iceGatheringState !== "complete")
         await new Promise((resolve) => {
-          const timer = setTimeout(resolve, relay ? 8500 : 4500);
+          const timer = setTimeout(resolve, relay ? 10000 : 7000);
           pc.onicegatheringstatechange = () => {
             if (pc.iceGatheringState === "complete") {
               clearTimeout(timer);
@@ -414,7 +462,7 @@ export function createCalls({ me, root, request }) {
         c.video,
       );
       if (!live(c)) return;
-      c.routed = true;
+      if (c.incoming) connecting(c);
       if (!c.incoming) {
         c.status.textContent = "Вызов…";
         c.detail.textContent =
@@ -425,7 +473,13 @@ export function createCalls({ me, root, request }) {
         send(c, "end").catch(() => {});
         return;
       }
+      c.routed = true;
       if (c.incoming) heartbeat(c);
+      else if (!c.answered) {
+        clearTimeout(c.timeout);
+        c.timeout = setTimeout(() => finish(c, "Нет ответа"), 45000);
+        c.recoverTimer = setTimeout(() => recoverAnswer(c), 2600);
+      }
     } catch (e) {
       finish(c, statusFor(e), e.status !== 409);
     }
@@ -460,10 +514,11 @@ export function createCalls({ me, root, request }) {
         !c.answered
       ) {
         c.answered = true;
+        clearTimeout(c.recoverTimer);
         const { description, video } = await unpackCall(me, c.key, event);
         if (video !== c.video) throw Error();
         if (!live(c)) return;
-        c.status.textContent = "Соединяем…";
+        connecting(c);
         heartbeat(c);
         await c.pc.setRemoteDescription(description);
       }
@@ -480,7 +535,8 @@ export function createCalls({ me, root, request }) {
       ),
     receive,
     async resume() {
-      if (stopped || current) return;
+      if (stopped) return;
+      if (current) return recoverAnswer(current);
       try {
         const { offer } = await request("calls/incoming");
         if (offer && !current && !stopped) await receive(offer);

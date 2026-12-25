@@ -21,6 +21,7 @@ const original = {
 };
 const command = (seq, sender_id, operation, value) => ({
   seq,
+  created_at: Date.now(),
   sender_id,
   body: { action: [operation, owner, nonce, value] },
   verified: true,
@@ -42,6 +43,13 @@ test("signed timeline operations cannot change another author's text or turn ord
   assert.equal(result.messages[0].body, "Новое");
   assert.equal(result.messages[0].edited, true);
   assert.equal(original.body, "Начало");
+  assert.equal(
+    projectHistory([
+      original,
+      { ...edit, created_at: original.created_at + 3600001 },
+    ]).messages[0].body,
+    "Начало",
+  );
   const encoded = JSON.stringify(edit.body);
   assert.equal(
     projectHistory([{ ...original, body: encoded }]).messages[0].body,

@@ -65,6 +65,8 @@ export function projectHistory(rows) {
     if (raw.sender_id !== owner) continue;
     if (
       op === "edit" &&
+      (raw.edit_of === m.id ||
+        new Date(raw.created_at) - new Date(m.created_at) <= 3600000) &&
       typeof value === "string" &&
       [...value].length <= 4000 &&
       (value.trim() || m.attachment)
@@ -370,7 +372,9 @@ export function chatActions({
             "secondary msg-select",
           )
         : null,
-      mine && !m.expires_at
+      mine &&
+        !m.expires_at &&
+        Date.now() - new Date(m.created_at).getTime() < 3600000
         ? button("Изменить", () => edit(m), "secondary msg-edit")
         : null,
       mine
@@ -404,7 +408,44 @@ export function chatActions({
     const meta = node.querySelector(".bubble-meta");
     const more = button("•••", () => menu(m), "msg-menu");
     more.setAttribute("aria-label", "Действия с сообщением");
+    let timer, origin;
+    function cancel() {
+      clearTimeout(timer);
+      origin = null;
+    }
+    node.onpointerdown = (e) => {
+      cancel();
+      if (
+        e.pointerType !== "touch" ||
+        !e.isPrimary ||
+        e.target.closest("button,a,input,video,audio")
+      )
+        return;
+      origin = [e.clientX, e.clientY];
+      timer = setTimeout(() => {
+        cancel();
+        if (
+          node.isConnected &&
+          !dialog.open &&
+          !window.getSelection()?.toString()
+        )
+          menu(m);
+      }, 440);
+    };
+    node.onpointermove = (e) => {
+      if (
+        origin &&
+        Math.hypot(e.clientX - origin[0], e.clientY - origin[1]) > 9
+      )
+        cancel();
+    };
+    node.onpointerup = node.onpointercancel = node.onpointerleave = cancel;
     node.oncontextmenu = (e) => {
+      cancel();
+      if (dialog.open) {
+        e.preventDefault();
+        return;
+      }
       if (window.getSelection()?.toString()) return;
       e.preventDefault();
       menu(m);

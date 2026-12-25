@@ -34,6 +34,11 @@ export async function testExpiry({ t, api, pool, a, b, c, chat, alice, bob }) {
         await api(path, b.cookie, edit, 404);
         const change = (await api(path, a.cookie, edit)).data;
         assert.equal(change.edit_of, original.id);
+        await pool.query(
+          "UPDATE messages SET created_at=now()-interval '61 minutes' WHERE id=$1",
+          [original.id],
+        );
+        await api(path, a.cookie, await post({ edit_of: original.id }), 404);
         await api(path, a.cookie, await post({ edit_of: change.id }), 404);
         await remove(c, original.id, 404);
         await remove(b, original.id, 404);

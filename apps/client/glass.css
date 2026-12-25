@@ -573,3 +573,65 @@ dialog[open]:has(.people-top) .audience {
   padding: 10px 0;
   text-align: center;
 }
+gyert-clip {
+  display: block;
+  width: min(47vw, 190px);
+  max-width: 100%;
+  transition: width 0.25s ease;
+}
+gyert-clip.listening {
+  width: min(60vw, 270px);
+}
+.clip-play {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #114281, #047fae);
+  color: white;
+}
+.clip-play video,
+.clip-play svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.clip-play svg {
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: #52eaff;
+  stroke-width: 2;
+}
+.clip-state {
+  position: absolute;
+  bottom: 12%;
+  border-radius: 16px;
+  background: #031131a6;
+  color: #fff;
+  padding: 4px 11px;
+  font-size: 12px;
+}
+.bubble:has(gyert-clip) {
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+  color: var(--ink);
+}
+.bubble:has(gyert-clip) .bubble-meta {
+  background: var(--paper);
+  color: var(--accent);
+  border-radius: 16px;
+  padding: 3px 9px;
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  gyert-clip {
+    transition: none;
+  }
+}

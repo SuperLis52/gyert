@@ -5,7 +5,45 @@ import { mayMessage } from "./profiles.js";
 
 // TURN REST (coturn use-auth-secret). The shared secret never leaves this process.
 // Accept only TLS relay endpoints. Credentials are short-lived and pseudonymous.
-export function relayFor(env) {
+export function relayFor(env, issueRequest = fetch) {
+  const key = env.GYERT_CF_TURN_KEY_ID,
+    token = env.GYERT_CF_TURN_TOKEN;
+  if (key || token) {
+    if (
+      !/^[a-zA-Z0-9_-]{16,96}$/.test(key || "") ||
+      !token ||
+      env.GYERT_TURN_SECRET ||
+      env.GYERT_TURN_URLS
+    )
+      throw Error("Invalid relay provider configuration");
+    return async () => {
+      const res = await issueRequest(
+        "https://rtc.live.cloudflare.com/v1/turn/keys/" +
+          key +
+          "/credentials/generate-ice-servers",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl: 600 }),
+          redirect: "error",
+          signal: AbortSignal.timeout(3500),
+        },
+      );
+      if (!res.ok) throw Error("TURN unavailable");
+      const { iceServers } = await res.json();
+      const grant = iceServers.find(
+        (i) => i.username && i.credential && Array.isArray(i.urls),
+      );
+      const urls = grant.urls.filter((url) =>
+        /^turns:turn\.cloudflare\.com:(443|5349)\?transport=tcp$/.test(url),
+      );
+      if (!urls.length) throw Error("Missing TURN TLS");
+      return { urls, username: grant.username, credential: grant.credential };
+    };
+  }
   const raw = env.GYERT_TURN_URLS,
     secret = env.GYERT_TURN_SECRET;
   if (!raw && !secret) return null;
@@ -82,6 +120,22 @@ export function calls(
       ? { offer: c.offer }
       : {};
   });
+  // Recover a missed websocket answer only for the session that dialled.
+  app.post("/api/v1/calls/answer", secured, async (r) => {
+    const user = r.user.id;
+    limit("answer:" + user, 36);
+    const c = active.get(user);
+    check(
+      c?.from === user &&
+        c.caller === r.user.session &&
+        c.id === uuid(r.body?.id) &&
+        Math.min(c.out, c.in) > Date.now(),
+      404,
+    );
+    check(await mayMessage(pool, user, c.to), 403);
+    check(active.get(user) === c, 404);
+    return c.answer ? { answer: c.answer } : {};
+  });
   app.post("/api/v1/dialogs/:id/ice", secured, async (r) => {
     const chat = uuid(r.params.id),
       user = r.user.id;
@@ -101,7 +155,11 @@ export function calls(
       await mayMessage(pool, answering ? peer : user, answering ? user : peer),
       403,
     );
-    return { relay: relay?.() ?? null };
+    try {
+      return { relay: relay ? await relay() : null };
+    } catch {
+      return { relay: null, unavailable: true };
+    }
   });
   app.post("/api/v1/dialogs/:id/call", secured, async (r) => {
     const chat = uuid(r.params.id),
@@ -166,13 +224,16 @@ export function calls(
         c.receiver = session;
         delete c.offer;
         c.in = c.out = until;
-        events.publish([peer], { ...event, body });
+        c.answer = { ...event, body };
+        events.publish([peer], c.answer);
         events.publish([user], { ...event, action: "taken", device });
       } else if (action === "end") end(c);
       else {
         check(c.receiver, 409);
-        if (user === c.from) c.out = until;
-        else c.in = until;
+        if (user === c.from) {
+          c.out = until;
+          delete c.answer;
+        } else c.in = until;
       }
     }
     return { ok: true };
