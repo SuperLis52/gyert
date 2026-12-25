@@ -102,13 +102,47 @@ function viewMedia(url, kind, shape, name) {
     preload: "metadata",
     src: url,
   });
-  return video ? div("media-frame " + shape, player) : player;
+  if (!video) return player;
+  const toggle = button(
+    "Воспроизвести",
+    async () => {
+      if (!player.paused) {
+        player.pause();
+        return;
+      }
+      try {
+        await player.play();
+      } catch {
+        toggle.textContent = "Не удалось воспроизвести";
+      }
+    },
+    "secondary video-play",
+  );
+  player.onplay = () => {
+    toggle.textContent = "Пауза";
+  };
+  player.onpause = () => {
+    toggle.textContent = "Воспроизвести";
+  };
+  return div("media-frame " + shape, player, toggle);
 }
 function installURL(holder, blob) {
   const url = URL.createObjectURL(blob);
-  holder.addEventListener("close", () => URL.revokeObjectURL(url), {
-    once: true,
-  });
+  holder.addEventListener(
+    "close",
+    () => {
+      for (const node of holder.querySelectorAll("video,audio"))
+        if (node.src === url) {
+          node.pause();
+          node.removeAttribute("src");
+          node.load();
+        }
+      URL.revokeObjectURL(url);
+    },
+    {
+      once: true,
+    },
+  );
   return url;
 }
 export function attachPicker({ input, dialog, problem }) {
@@ -133,18 +167,12 @@ export function attachPicker({ input, dialog, problem }) {
       return;
     }
     problem.textContent = "";
-    const shape = el(
-      "select",
-      { ariaLabel: t.shape },
-      ...Object.entries(t.shapes).map(([value, label]) =>
-        el("option", { value }, label),
-      ),
-    );
+    let shape = "original";
     const preview = div("media-preview");
     const confirm = button(
       t.attachConfirm,
       () => {
-        staged = { file, shape: shape.value, thumb };
+        staged = { file, shape, thumb };
         selection.replaceChildren(
           thumb ? el("img", { src: thumb, alt: "" }) : null,
           div(
@@ -182,19 +210,33 @@ export function attachPicker({ input, dialog, problem }) {
     try {
       const kind = await kindOf(file);
       if (!confirm.isConnected || !dialog.open) return;
-      const view = viewMedia(
-        installURL(dialog, file),
-        kind,
-        shape.value,
-        file.name,
-      );
+      const view = viewMedia(installURL(dialog, file), kind, shape, file.name);
       if (view) preview.append(view);
       else preview.append(text("strong", t.document, "file-mark"));
       if (kind.startsWith("video/")) {
-        preview.after(el("label", {}, t.shape, shape));
-        shape.onchange = () => {
-          view.className = "media-frame " + shape.value;
-        };
+        const choices = el(
+          "fieldset",
+          { className: "shapes" },
+          el("legend", {}, t.shape),
+        );
+        const name = text("small", t.shapes.original);
+        for (const [value, title] of Object.entries(t.shapes)) {
+          const radio = el("input", {
+            type: "radio",
+            name: "shape",
+            value,
+            ariaLabel: title,
+            checked: value === shape,
+          });
+          radio.onchange = () => {
+            if (!radio.checked) return;
+            shape = value;
+            name.textContent = title;
+            view.className = "media-frame " + value;
+          };
+          choices.append(el("label", { title }, radio, div("sample " + value)));
+        }
+        preview.after(choices, name);
         info.textContent = t.maskHint;
       }
       if (kind.startsWith("image/"))

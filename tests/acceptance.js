@@ -480,6 +480,65 @@ async function run() {
   if (!(await again.locator(".selfname").isVisible()))
     await again.locator(".panel .icon").click();
   if (ci) {
+    stage = "video-shapes";
+    const clip = await left.evaluate(async () => {
+      const canvas = globalThis.document.createElement("canvas");
+      canvas.width = 96;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      const stream = canvas.captureStream(12);
+      const recorder = new globalThis.MediaRecorder(stream, {
+        mimeType: "video/webm;codecs=vp8",
+      });
+      const chunks = [];
+      const done = new Promise((resolve) => {
+        recorder.onstop = resolve;
+      });
+      recorder.ondataavailable = (event) => chunks.push(event.data);
+      recorder.start();
+      for (const color of ["#e6deff", "#151379", "#6249c2"]) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 96, 64);
+        await new Promise((resolve) => setTimeout(resolve, 130));
+      }
+      recorder.stop();
+      await done;
+      stream.getTracks().forEach((track) => track.stop());
+      return [...new Uint8Array(await new Blob(chunks).arrayBuffer())];
+    });
+    await left.locator(".pick-file").setInputFiles({
+      name: "shape.webm",
+      mimeType: "video/webm",
+      buffer: Buffer.from(clip),
+    });
+    for (const shape of [
+      "oval",
+      "rounded",
+      "square",
+      "rectangle",
+      "original",
+      "circle",
+    ]) {
+      await left.locator('.shapes input[value="' + shape + '"]').check();
+      await expect(
+        left.locator(".media-frame." + shape + " video"),
+      ).toBeVisible();
+    }
+    await left.locator("dialog .primary").click();
+    await left.locator(".composer button[type=submit]").click();
+    if (!(await again.locator(".person-title").isVisible()))
+      await again.locator(".row").click();
+    await again.locator(".file-card").filter({ hasText: "shape.webm" }).click();
+    await expect(again.locator(".media-frame.circle video")).toBeVisible({
+      timeout,
+    });
+    await expect
+      .poll(
+        () => again.locator(".media-frame video").evaluate((v) => v.videoWidth),
+        { timeout },
+      )
+      .toBe(96);
+    await again.keyboard.press("Escape");
     stage = "strict-send";
     await left.locator(".panel .icon").click();
     await left.locator(".selfname").click();

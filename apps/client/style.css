@@ -1086,3 +1086,78 @@ dialog audio {
     animation: glide 0.28s ease-out;
   }
 }
+.shapes {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  margin: 0;
+  padding: 4px;
+  min-width: 0;
+  background: var(--soft);
+  border: none;
+  border-radius: 17px;
+}
+.shapes label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  color: var(--mute);
+  border-radius: 14px;
+  cursor: pointer;
+}
+.shapes label:has(:checked) {
+  background: var(--paper);
+  box-shadow: 0 2px 6px #26378318;
+  color: var(--accent);
+}
+.shapes input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  height: 100%;
+  cursor: pointer;
+}
+.shapes label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.sample {
+  width: 24px;
+  height: 24px;
+  border: 2px solid currentColor;
+}
+.sample.original {
+  border-style: dashed;
+  border-radius: 6px;
+}
+.sample.rounded {
+  border-radius: 6px;
+}
+.sample.oval,
+.sample.rectangle {
+  height: 16px;
+}
+.sample.oval,
+.sample.circle {
+  border-radius: 50%;
+}
+.media-frame {
+  gap: 8px;
+}
+.media-frame.original .video-play {
+  display: none;
+}
+.video-play {
+  width: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shapes label {
+    transition:
+      background 0.22s,
+      color 0.22s,
+      transform 0.28s;
+  }
+  .shapes label:has(:checked) {
+    transform: translateY(-2px);
+  }
+}

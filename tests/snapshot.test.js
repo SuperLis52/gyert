@@ -184,6 +184,52 @@ async function upgrade(pool) {
     ).rows[0].n,
     2,
   );
+  // Rebuild the old constraints and member view in an isolated test schema.
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("CREATE SCHEMA restore_test");
+    await c.query("SET LOCAL search_path TO restore_test,pg_temp");
+    await c.query(
+      "CREATE TABLE gyert_schema(version text PRIMARY KEY, checksum text NOT NULL)",
+    );
+    for (const file of ["001_alpha.sql", "002_private.sql"]) {
+      await c.query(
+        await readFile(
+          new URL("../db/migrations/" + file, import.meta.url),
+          "utf8",
+        ),
+      );
+    }
+    for (const table of [
+      "gyert_schema",
+      "users",
+      "identities",
+      "invites",
+      "sessions",
+      "dialogs",
+      "messages",
+      "read_cursors",
+      "public_keys",
+      "blocks",
+      "reports",
+    ]) {
+      await c.query(
+        `INSERT INTO restore_test.${table} TABLE gyert_before_003.${table}`,
+      );
+      const check = await c.query(
+        `SELECT EXISTS(TABLE gyert_before_003.${table} EXCEPT ALL TABLE restore_test.${table}) AS missing`,
+      );
+      assert.equal(check.rows[0].missing, false);
+    }
+    const restored = await c.query(
+      "SELECT body FROM members JOIN messages USING(dialog_id) JOIN read_cursors USING(dialog_id,user_id,seq) JOIN identities USING(user_id) WHERE sender_id=peer_id",
+    );
+    assert.deepEqual(restored.rows, [{ body: "test message" }]);
+  } finally {
+    await c.query("ROLLBACK");
+    c.release();
+  }
   await pool.query("UPDATE public.messages SET body='later'");
   await migrate(pool);
   assert.equal(
