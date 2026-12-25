@@ -194,6 +194,11 @@ export function auth(
     return issue(r, reply, async (c) => {
       const { id, password_hash } = rows[0];
       check((await lockIdentity(c, id)) === password_hash, 401);
+      check(
+        (await c.query("SELECT username FROM users WHERE id=$1", [id])).rows[0]
+          ?.username === name,
+        401,
+      );
       return { id, username: name };
     });
   });

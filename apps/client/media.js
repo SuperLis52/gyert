@@ -5,6 +5,7 @@ import { t } from "./ru.js";
 // Never embed arbitrary content, URLs, markup, SVG or PDF in a chat page.
 export function mediaType(data) {
   const prefix = String.fromCharCode(...data.slice(0, 16));
+  if (prefix.slice(4, 12) === "ftypM4A ") return "audio/mp4";
   if (data[0] === 255 && data[1] === 216 && data[2] === 255)
     return "image/jpeg";
   if (prefix.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
@@ -258,7 +259,7 @@ export function attachPicker({ input, dialog, problem }) {
       choose(file);
     }
   };
-  return { picker, attach, selection, clear, get: () => staged };
+  return { choose, picker, attach, selection, clear, get: () => staged };
 }
 
 export function fileCard(msg, me, peer, request, dialog) {

@@ -1,5 +1,5 @@
 import { t, errorText } from "./ru.js";
-import { el, div, text, avatar, button, icon } from "./ui.js";
+import { el, div, text, avatar, button, icon, copy } from "./ui.js";
 import { makePortrait } from "./media.js";
 import {
   strictMode,
@@ -98,9 +98,10 @@ export function createPeople({
         contacts.set(p.id, p);
       }
       self = profile;
+      user.username = profile.username;
       book = contacts;
       ready = true;
-      if (summary?.isConnected) summary.replaceChildren(identity(self));
+      if (summary?.isConnected) summary.replaceChildren(...myHeader());
       if (dialog.open) refreshView?.();
       changed();
     } while (again);
@@ -156,10 +157,101 @@ export function createPeople({
     dialog.scrollTop = 0;
     return problem;
   }
+  function myHeader() {
+    const links = div(
+      "account-links",
+      copy(location.origin + "/u/" + self.username, "Ссылка по @имени"),
+    );
+    if (self.number)
+      links.append(
+        copy(location.origin + "/id/" + self.number, "Вечная ссылка"),
+      );
+    return [identity(self), links];
+  }
+  function changeUsername() {
+    const previous = self.username;
+    const input = el("input", {
+      name: "username",
+      value: previous,
+      maxLength: 33,
+      autocomplete: "off",
+      autocapitalize: "none",
+      spellcheck: false,
+    });
+    const password = el("input", {
+      type: "password",
+      autocomplete: "current-password",
+      maxLength: 128,
+    });
+    const save = action(
+      "Сменить юзернейм",
+      async (btn) => {
+        const next = input.value.trim().replace(/^@/, "").toLowerCase();
+        if (!/^[a-z][a-z0-9]{4,31}$/.test(next)) {
+          problem.textContent = t.badName;
+          return;
+        }
+        if (next === previous) {
+          problem.textContent = "Выбери другое имя.";
+          return;
+        }
+        if (previous !== self.username) {
+          problem.textContent =
+            "Имя изменилось на другом устройстве. Открой настройки заново.";
+          return;
+        }
+        try {
+          await request("profile/username", {
+            username: next,
+            password: password.value,
+          });
+        } catch (error) {
+          problem.textContent =
+            {
+              400: "Имя недоступно. Проверь написание.",
+              403: "Проверь пароль аккаунта.",
+              409: "Это имя уже занято. Выбери другое.",
+            }[error.status] || errorText(error);
+          return;
+        } finally {
+          password.value = "";
+        }
+        self.username = user.username = next;
+        await load();
+        if (btn.isConnected && dialog.open) settings();
+      },
+      "primary save-username",
+    );
+    const problem = view(
+      "Юзернейм",
+      settings,
+      el(
+        "label",
+        {},
+        "Уникальное имя для входа и поиска",
+        input,
+        text("small", "От 5 до 32 латинских букв и цифр. Начни с буквы."),
+      ),
+      text(
+        "small",
+        "После смены входи по новому имени. Прежнее имя и ссылку по нему сможет занять другой человек. Ник, вечная ссылка и чаты сохранятся.",
+      ),
+      el("label", {}, "Текущий пароль", password),
+      save,
+    );
+    dialog.addEventListener(
+      "close",
+      () => {
+        password.value = "";
+      },
+      { once: true },
+    );
+  }
   function dashboard() {
-    summary = div("profile-summary", identity(self));
+    summary = div("profile-summary", ...myHeader());
     const sections = [
       ["profile", t.myData, () => edit(), "edit-profile"],
+      ["search", "Сменить юзернейм", changeUsername, "edit-username"],
       ["contacts", t.contacts, () => contacts(), "edit-contacts"],
       ["privacy", t.privacy, () => preferences(false), "edit-privacy"],
       [
@@ -219,7 +311,7 @@ export function createPeople({
       name: "nickname",
       value: p.nickname || "",
       maxLength: 48,
-      placeholder: "@" + p.username,
+      placeholder: "Как тебя называть?",
     });
     const bio = el("textarea", {
       name: "bio",
@@ -281,7 +373,18 @@ export function createPeople({
               : null,
           ]
         : [
-            el("label", {}, t.nickname, nickname, text("small", t.profileHint)),
+            el(
+              "label",
+              {},
+              t.nickname,
+              nickname,
+              text(
+                "small",
+                "Это имя в чатах. Ник может совпадать с чужим. Для поиска и входа используй @" +
+                  p.username +
+                  ".",
+              ),
+            ),
             el("label", {}, t.bio, bio),
           ]),
       save,

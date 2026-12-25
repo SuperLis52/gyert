@@ -25,6 +25,7 @@ export async function testProfiles({
   chat,
   alice,
   bob,
+  password,
 }) {
   const one = async (viewer, person) =>
     (await api("profiles/" + person.data.id, viewer.cookie)).data;
@@ -41,6 +42,7 @@ export async function testProfiles({
     );
   const edit = async (patch, status = 200) =>
     (await api("profile", a.cookie, patch, status)).data;
+  const number = (await list(a, "profile")).number;
   const shown = {
     nickname: "Алиса 👩🏻‍💻",
     bio: "Первая строка\nВторая строка",
@@ -60,7 +62,11 @@ export async function testProfiles({
       await api("profile", "", { nickname: "Other" }, 401);
       await api("contacts", "", { peer_id: a.data.id }, 401);
       await api("profiles/" + randomUUID(), a.cookie, null, 404);
-      assert.deepEqual(await list(a, "profile"), { ...a.data, ...defaults });
+      assert.deepEqual(await list(a, "profile"), {
+        ...a.data,
+        number,
+        ...defaults,
+      });
       for (const invalid of [
         {},
         { username: "other" },
@@ -86,6 +92,7 @@ export async function testProfiles({
       assert.deepEqual(await list(a, "profile"), {
         ...a.data,
         ...defaults,
+        number,
         ...shown,
         notify: "contacts",
         allow_messages: "contacts",
@@ -227,6 +234,35 @@ export async function testProfiles({
       assert.deepEqual(await list(c, "directory"), []);
       await remove(a, c);
       assert.deepEqual(await list(a), []);
+    },
+  );
+
+  await t.test(
+    "permanent account numbers stay stable through confirmed unique username changes",
+    async () => {
+      assert.match(number, /^[1-9][0-9]*$/);
+      assert.ok(BigInt((await list(b, "profile")).number) > BigInt(number));
+      const rename = (username, status = 200, pass = password) =>
+        api("profile/username", a.cookie, { username, password: pass }, status);
+      await rename("admin", 400);
+      await rename("anothername", 403, randomUUID());
+      await rename(b.data.username, 409);
+      await edit({ nickname: "Одинаковый" });
+      await api("profile", b.cookie, { nickname: "Одинаковый" });
+      await rename("Changed123");
+      const profile = await list(a, "profile");
+      assert.equal(profile.number, number);
+      assert.equal(profile.username, "changed123");
+      assert.equal(profile.nickname, "Одинаковый");
+      await api("users/lookup", b.cookie, { username: a.data.username }, 404);
+      for (const query of [{ number }, { username: "changed123" }]) {
+        const result = (await api("users/lookup", b.cookie, query)).data;
+        assert.equal(result.id, a.data.id);
+        assert.equal(result.username, profile.username);
+      }
+      await rename(a.data.username);
+      await edit(defaults);
+      await api("profile", b.cookie, defaults);
     },
   );
 }

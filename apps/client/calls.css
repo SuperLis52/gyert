@@ -1,0 +1,93 @@
+.call-buttons,
+.call-actions {
+  display: flex;
+  align-items: center;
+}
+.call-buttons {
+  flex: none;
+  color: var(--accent);
+  gap: 2px;
+}
+.call-buttons button {
+  width: 40px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+dialog.call-sheet[open] {
+  text-align: center;
+  gap: 12px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 16px 70px #17104450;
+}
+.call-actions {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.call-actions button {
+  flex: 1 1 auto;
+  padding: 10px 12px;
+  border-radius: 20px;
+  background: var(--tint);
+  color: var(--accent);
+}
+.call-actions .primary {
+  background: #275ed4;
+  color: white;
+}
+.call-actions .call-reject,
+.call-actions .call-end,
+.call-actions button[aria-pressed="false"] {
+  background: #be2c4d;
+  color: white;
+}
+.call-stage {
+  position: relative;
+}
+.call-remote {
+  display: block;
+  width: 100%;
+  height: min(45dvh, 410px);
+  object-fit: contain;
+  background: #0f1122;
+  border-radius: 22px;
+}
+.call-local {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  width: 28%;
+  aspect-ratio: 3/4;
+  object-fit: cover;
+  border-radius: 14px;
+  transform: scaleX(-1);
+  box-shadow: 0 4px 18px #13112760;
+}
+.call-state {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.call-toast {
+  position: fixed;
+  inset: auto 12px 88px;
+  margin: auto;
+  width: fit-content;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--edge);
+  padding: 12px 18px;
+  z-index: 25;
+}
+@media (max-width: 385px) {
+  .panel > .top:has(.call-buttons) {
+    gap: 2px;
+  }
+  .call-buttons button {
+    width: 36px;
+  }
+  .panel > .top:has(.call-buttons) .person-title {
+    gap: 4px;
+    padding: 0;
+  }
+}

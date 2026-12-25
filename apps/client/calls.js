@@ -1,0 +1,388 @@
+import { button, div, el, text } from "./ui.js";
+import { contact, requireTrust } from "./vault.js";
+const pgp = await (import.meta.url.startsWith("file:")
+  ? import("openpgp")
+  : import("./openpgp.mjs"));
+const notice =
+  "При прямом соединении собеседник и STUN-сервер Google могут узнать ваш IP-адрес. Звонки работают при открытом Gyert. В некоторых сетях соединение недоступно.";
+
+export async function packCall(me, to, id, description, video) {
+  const text = JSON.stringify([
+    "gyert-call-v1",
+    to.chat,
+    me.id,
+    to.peer,
+    id,
+    description.type,
+    Date.now(),
+    video,
+    description.sdp,
+  ]);
+  return pgp.encrypt({
+    message: await pgp.createMessage({ text }),
+    signingKeys: me.secret,
+    encryptionKeys: [me.pub, to.pub],
+  });
+}
+export async function unpackCall(me, to, event) {
+  const { data, signatures } = await pgp.decrypt({
+    message: await pgp.readMessage({ armoredMessage: event.body }),
+    verificationKeys: to.pub,
+    decryptionKeys: me.secret,
+    expectSigned: true,
+    config: { maxDecompressedMessageSize: 32768 },
+  });
+  if (signatures.length !== 1) throw Error();
+  await signatures[0].verified;
+  const [tag, chat, sender, recipient, id, type, at, video, sdp] =
+    JSON.parse(data);
+  if (
+    tag !== "gyert-call-v1" ||
+    chat !== to.chat ||
+    sender !== to.peer ||
+    recipient !== me.id ||
+    id !== event.id ||
+    type !== event.action ||
+    !Number.isSafeInteger(at) ||
+    Math.abs(Date.now() - at) > 120000 ||
+    typeof video !== "boolean" ||
+    typeof sdp !== "string" ||
+    /^m=application/m.test(sdp) ||
+    (!video && /^m=video/m.test(sdp))
+  )
+    throw Error();
+  return { video, description: { type, sdp } };
+}
+
+function dialButton(video, fn) {
+  const b = button("", fn, video ? "call-video" : "call-audio");
+  b.title = video ? "Видеозвонок" : "Аудиозвонок";
+  b.setAttribute("aria-label", b.title);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute(
+    "d",
+    video
+      ? "M5 5h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm11 5 6-4v12l-6-4"
+      : "M8 3H4Q2 3 3 8c2 7 6 11 13 13q5 1 5-1v-5l-5-2-2 3q-5-2-6-6l3-2Z",
+  );
+  svg.append(path);
+  b.append(svg);
+  return b;
+}
+const release = (stream) =>
+  stream?.getTracks().forEach((track) => track.stop());
+const statusFor = (e) =>
+  e.message === "unverified" || e.message === "changed"
+    ? "Сначала сверьте ключи в настройках чата."
+    : e.status === 409
+      ? "Линия занята."
+      : e.status === 403
+        ? "Звонок запрещён настройками приватности."
+        : e.name === "NotAllowedError"
+          ? "Разрешите доступ в настройках браузера."
+          : e.name === "NotFoundError"
+            ? "Устройство не найдено. Проверьте микрофон и камеру."
+            : "Не удалось установить соединение.";
+export function createCalls({ me, root, request }) {
+  let current,
+    stopped = false;
+  const device = crypto.randomUUID();
+  const send = (c, action, body) =>
+    request("dialogs/" + c.chat + "/call", { id: c.id, action, body, device });
+  const live = (c) => !stopped && current === c;
+  function finish(c, reason, notify = true) {
+    if (current !== c) return;
+    current = null;
+    clearTimeout(c.timeout);
+    clearInterval(c.ping);
+    clearInterval(c.clock);
+    release(c.stream);
+    c.pc?.close();
+    c.box.close();
+    c.box.remove();
+    if (notify && c.routed) send(c, "end").catch(() => {});
+    if (reason && !stopped) {
+      const msg = button(reason, () => msg.remove(), "call-toast");
+      msg.setAttribute("role", "status");
+      root.append(msg);
+      setTimeout(() => msg.remove(), 5500);
+    }
+  }
+  const leave = () => {
+    if (current) finish(current);
+  };
+  window.addEventListener("pagehide", leave);
+
+  function make(id, chat, peer, name, incoming) {
+    const box = el("dialog", { className: "call-sheet" });
+    const status = text("p", "Подготовка…", "call-state");
+    const c = { id, chat, peer, name, incoming, box, status, routed: incoming };
+    current = c;
+    root.append(box);
+    box.oncancel = (e) => {
+      e.preventDefault();
+      finish(c);
+    };
+    c.timeout = setTimeout(
+      () => finish(c, "Нет ответа"),
+      incoming ? 40000 : 60000,
+    );
+    return c;
+  }
+  function prompt(c) {
+    const title = c.video ? "Видеозвонок" : "Аудиозвонок";
+    const start = button(
+      c.incoming ? "Принять" : "Позвонить",
+      () => startCall(c),
+      c.incoming ? "primary call-accept" : "primary call-start",
+    );
+    const cancel = button(
+      c.incoming ? "Отклонить" : "Отмена",
+      () => finish(c),
+      c.incoming ? "secondary call-reject" : "secondary call-end",
+    );
+    c.box.replaceChildren(
+      text("small", c.incoming ? "Входящий звонок" : "Gyert"),
+      text("h2", title),
+      text("strong", "@" + c.name),
+      text("small", notice),
+      text(
+        "small",
+        c.video
+          ? "Будут включены камера и микрофон."
+          : "Будет включён микрофон.",
+      ),
+      div("call-actions", cancel, start),
+    );
+    c.box.showModal();
+  }
+  function outgoing(row, video) {
+    if (stopped || current) return;
+    const c = make(
+      crypto.randomUUID(),
+      row.id,
+      row.peer_id,
+      row.username,
+      false,
+    );
+    c.video = video;
+    prompt(c);
+  }
+  function controls(c) {
+    c.status.textContent = "Доступ к устройствам…";
+    const end = button("Завершить", () => finish(c), "call-end");
+    c.remote = el("video", {
+      autoplay: true,
+      playsInline: true,
+      hidden: !c.video,
+      className: "call-remote",
+    });
+    c.local = el("video", {
+      muted: true,
+      autoplay: true,
+      playsInline: true,
+      hidden: !c.video,
+      className: "call-local",
+    });
+    const play = button(
+      "Включить звук",
+      () => c.remote.play().catch(() => {}),
+      "secondary",
+    );
+    play.hidden = true;
+    c.remote.onplaying = () => {
+      play.hidden = true;
+    };
+    c.remote.onloadedmetadata = () =>
+      c.remote.play().catch(() => {
+        play.hidden = false;
+      });
+    const toggle = (kind, title) => {
+      const btn = button(
+        title,
+        () => {
+          const track = c.stream?.getTracks().find((t) => t.kind === kind);
+          if (!track) return;
+          track.enabled = !track.enabled;
+          btn.setAttribute("aria-pressed", String(track.enabled));
+          btn.textContent = title + (track.enabled ? "" : " выкл.");
+        },
+        kind === "audio" ? "call-mute" : "call-camera",
+      );
+      btn.setAttribute("aria-pressed", "true");
+      return btn;
+    };
+    c.box.replaceChildren(
+      text("strong", "@" + c.name),
+      c.status,
+      div("call-stage", c.remote, c.local),
+      play,
+      div(
+        "call-actions",
+        toggle("audio", "Микрофон"),
+        c.video ? toggle("video", "Камера") : null,
+        end,
+      ),
+    );
+  }
+  function connected(c) {
+    clearTimeout(c.timeout);
+    if (!c.clock) {
+      const since = Date.now();
+      c.clock = setInterval(() => {
+        if (c.pc.connectionState !== "connected") return;
+        const sec = Math.floor((Date.now() - since) / 1000);
+        c.status.textContent =
+          Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+      }, 1000);
+    }
+    c.status.classList.add("call-connected");
+    c.status.textContent = "На связи";
+  }
+  function heartbeat(c) {
+    c.ping = setInterval(async () => {
+      try {
+        await send(c, "ping");
+      } catch {
+        finish(c, "Связь прервана", false);
+      }
+    }, 12000);
+  }
+  async function startCall(c) {
+    controls(c);
+    try {
+      c.key = await contact(me, c.chat, request, c.peer);
+      await requireTrust(me, c.key);
+      if (!live(c)) return;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: c.video
+          ? {
+              facingMode: "user",
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            }
+          : false,
+      });
+      if (!live(c)) {
+        release(stream);
+        return;
+      }
+      c.stream = stream;
+      c.local.srcObject = stream;
+      c.status.textContent = "Соединяем…";
+      const pc = (c.pc = new RTCPeerConnection({
+        iceServers: location.hostname.includes(".")
+          ? [{ urls: "stun:stun.l.google.com:19302" }]
+          : [],
+      }));
+      pc.onconnectionstatechange = () => {
+        if (!live(c)) return;
+        if (pc.connectionState === "connected") connected(c);
+        if (pc.connectionState === "failed")
+          finish(c, "Не удалось связаться. Попробуйте другую сеть.");
+        if (pc.connectionState === "disconnected") {
+          c.status.classList.remove("call-connected");
+          c.status.textContent = "Восстанавливаем связь…";
+          clearTimeout(c.timeout);
+          c.timeout = setTimeout(() => finish(c, "Связь прервана"), 15000);
+        }
+      };
+      pc.ontrack = ({ streams }) => {
+        if (live(c)) c.remote.srcObject = streams[0];
+      };
+      for (const track of stream.getTracks()) pc.addTrack(track, stream);
+      if (c.incoming) await pc.setRemoteDescription(c.offer);
+      await pc.setLocalDescription(
+        c.incoming ? await pc.createAnswer() : await pc.createOffer(),
+      );
+      // Batch ICE candidates in the signed description. No trickle over the socket.
+      if (pc.iceGatheringState !== "complete")
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 4500);
+          pc.onicegatheringstatechange = () => {
+            if (pc.iceGatheringState === "complete") {
+              clearTimeout(timer);
+              resolve();
+            }
+          };
+        });
+      if (!live(c)) return;
+      const body = await packCall(
+        me,
+        c.key,
+        c.id,
+        pc.localDescription,
+        c.video,
+      );
+      if (!live(c)) return;
+      c.routed = true;
+      if (!c.incoming) c.status.textContent = "Вызов…";
+      await send(c, c.incoming ? "answer" : "offer", body);
+      if (!live(c)) {
+        send(c, "end").catch(() => {});
+        return;
+      }
+      if (c.incoming) heartbeat(c);
+    } catch (e) {
+      finish(c, statusFor(e), e.status !== 409);
+    }
+  }
+  async function receive(event) {
+    if (stopped) return;
+    let c = current;
+    try {
+      if (event.action === "offer") {
+        if (current) return;
+        c = make(event.id, event.chat, event.sender, event.username, true);
+        c.key = await contact(me, c.chat, request, c.peer);
+        const signal = await unpackCall(me, c.key, event);
+        await requireTrust(me, c.key);
+        if (!live(c)) return;
+        c.offer = signal.description;
+        c.video = signal.video;
+        prompt(c);
+        return;
+      }
+      if (!c || c.id !== event.id || c.chat !== event.chat) return;
+      if (
+        event.action === "end" ||
+        (event.action === "taken" && event.device !== device)
+      )
+        return finish(c, "Звонок завершён", false);
+      if (
+        event.action === "answer" &&
+        !c.incoming &&
+        event.sender === c.peer &&
+        c.pc &&
+        !c.answered
+      ) {
+        c.answered = true;
+        const { description, video } = await unpackCall(me, c.key, event);
+        if (video !== c.video) throw Error();
+        if (!live(c)) return;
+        c.status.textContent = "Соединяем…";
+        heartbeat(c);
+        await c.pc.setRemoteDescription(description);
+      }
+    } catch (e) {
+      if (c) finish(c, statusFor(e), !c.incoming);
+    }
+  }
+  return {
+    buttons: (row) =>
+      div(
+        "call-buttons",
+        dialButton(false, () => outgoing(row, false)),
+        dialButton(true, () => outgoing(row, true)),
+      ),
+    receive,
+    stop() {
+      stopped = true;
+      leave();
+      window.removeEventListener("pagehide", leave);
+    },
+  };
+}

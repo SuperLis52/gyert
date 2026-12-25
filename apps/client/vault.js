@@ -146,8 +146,10 @@ export async function openMessage(me, to, row) {
     sender !== row.sender_id ||
     peer !== (mine ? to.peer : me.id) ||
     nonce !== row.client_message_id ||
-    typeof body !== "string" ||
-    [...body].length > 4000
+    (typeof body === "string"
+      ? [...body].length > 4000
+      : !Array.isArray(body?.action) ||
+        JSON.stringify(body.action).length > 24500)
   )
     throw Error();
   if (payload.length === 5) return { body };

@@ -24,6 +24,18 @@ async function member(c, id, user, lock = false) {
 export function dialogs(app, { pool, events, limit }, secured) {
   app.post("/api/v1/users/lookup", secured, async (r) => {
     limit("lookup" + r.user.id, 30);
+    if (r.body?.number !== undefined) {
+      check(
+        typeof r.body.number === "string" &&
+          /^[1-9][0-9]{0,17}$/.test(r.body.number),
+      );
+      const { rows } = await pool.query(
+        "SELECT u.id,u.username FROM users u JOIN account_numbers n ON n.user_id=u.id JOIN identities i ON i.user_id=u.id WHERE n.number=$1 AND u.id<>$2",
+        [r.body.number, r.user.id],
+      );
+      check(rows.length, 404);
+      return rows[0];
+    }
     const { rows } = await pool.query(
       "SELECT id,username FROM users WHERE username=$1 AND id<>$2 AND EXISTS(SELECT 1 FROM identities WHERE user_id=users.id)",
       [username(r.body?.username), r.user.id],
@@ -51,7 +63,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
       (
         await pool.query(
           `
- SELECT d.id,u.username,d.updated_at,d.last_seq,u.id AS peer_id, EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id) AS blocked,
+ SELECT d.id,u.username,d.updated_at,d.last_seq,u.id AS peer_id,coalesce((SELECT seq FROM read_cursors WHERE dialog_id=d.id AND user_id=u.id),0) AS peer_read, EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id) AS blocked,
  (SELECT count(*)::int FROM messages n WHERE n.dialog_id=d.id AND n.seq>COALESCE(rc.seq,0) AND n.sender_id<>$1) AS unread
  FROM members mb JOIN dialogs d ON d.id=mb.dialog_id JOIN users u ON u.id=mb.peer_id
 
@@ -92,6 +104,23 @@ export function dialogs(app, { pool, events, limit }, secured) {
       [actor, peer],
     );
     events.publish([actor, peer], { type: "profile.updated" });
+    return { ok: true };
+  });
+  app.post(root + "/:id/typing", secured, async (r) => {
+    const id = uuid(r.params.id),
+      user = r.user.id;
+    limit("typing:" + user, 40);
+    const { peer } = await member(pool, id, user);
+    if (
+      (await mayMessage(pool, user, peer)) &&
+      !(
+        await pool.query(
+          "SELECT FROM blocks WHERE (actor=$1 AND peer=$2) OR (actor=$2 AND peer=$1)",
+          [user, peer],
+        )
+      ).rows.length
+    )
+      events.publish([peer], { type: "typing", dialog_id: id });
     return { ok: true };
   });
   const path = root + "/:id/messages";
@@ -174,7 +203,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
   app.post(root + "/:id/read", secured, async (r) => {
     const id = uuid(r.params.id),
       user = r.user.id;
-    const { last_seq } = await member(pool, id, user);
+    const { last_seq, peer } = await member(pool, id, user);
     const seq = r.body?.seq;
     check(Number.isInteger(seq) && seq > 0 && seq <= last_seq);
     const { rows } = await pool.query(
@@ -183,7 +212,11 @@ export function dialogs(app, { pool, events, limit }, secured) {
       [user, id, seq],
     );
     if (rows.length)
-      events.publish([user], { type: "receipt.updated", dialog_id: id, seq });
+      events.publish([user, peer], {
+        type: "receipt.updated",
+        dialog_id: id,
+        seq,
+      });
     return { ok: true };
   });
 }

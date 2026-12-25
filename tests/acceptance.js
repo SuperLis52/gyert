@@ -129,7 +129,15 @@ async function send(page, value) {
 async function run() {
   assert.ok(ci || /^https:\/\/gyert[a-z0-9-]*\.onrender\.com$/.test(origin));
 
-  one = await chromium.launch();
+  one = await chromium.launch({
+    args: ci
+      ? [
+          "--use-fake-device-for-media-stream",
+          "--use-fake-ui-for-media-stream",
+          "--disable-features=WebRtcHideLocalIpsWithMdns",
+        ]
+      : [],
+  });
   const profile = !ci && process.env.GYERT_FIREFOX_PROFILE;
   two = profile
     ? await firefox.launchPersistentContext(profile, options)
@@ -385,6 +393,7 @@ async function run() {
   await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
   stage = "pair-device";
+  await left.locator(".backup-group>summary").click();
   const backupPass = random();
   await left
     .getByLabel("Отдельный пароль копии", { exact: false })
@@ -439,6 +448,7 @@ async function run() {
   await left.locator(".selfname").click();
   await expect(left.locator("dialog .session")).toHaveCount(2, { timeout });
   stage = "profile-security";
+  await left.locator(".account-group:has(.security-panel)>summary").click();
   const security = left.locator(".security-panel").last();
   await security.locator("summary").click();
   const passwords = security.locator("input");
@@ -581,6 +591,50 @@ async function run() {
     await left.keyboard.press("Escape");
   }
   stage = "09,13";
+  if (ci) {
+    stage = "rtc";
+    const x = await one.newContext(options),
+      y = await one.newContext(options);
+    const p = await x.newPage(),
+      q = await y.newPage(),
+      u = user(),
+      v = user();
+    await Promise.all([register(p, u), register(q, v)]);
+    await Promise.all([find(p, v), find(q, u)]);
+    for (const kind of ["video", "audio"]) {
+      stage = "call-" + kind;
+      await p.locator(".call-" + kind).click();
+      await p.locator(".call-start").click();
+      await q.locator(".call-accept").click({ timeout: 20000 });
+      await expect(p.locator(".call-connected")).toBeAttached({
+        timeout: 20000,
+      });
+      await expect(q.locator(".call-connected")).toBeAttached({
+        timeout: 20000,
+      });
+      if (kind === "video") {
+        await expect
+          .poll(
+            () => q.locator(".call-remote").evaluate((el) => el.videoWidth),
+            { timeout },
+          )
+          .toBeGreaterThan(0);
+        await p.locator(".call-camera").click();
+      }
+      await p.locator(".call-mute").click();
+      await p.locator(".call-end").click();
+      await expect(q.locator(".call-sheet")).toHaveCount(0, { timeout });
+    }
+    stage = "message-edits";
+    await send(p, "before");
+    await p.locator(".msg-menu").click();
+    await p.locator(".msg-edit").click();
+    await p.locator(".msg-edit-value").fill("after");
+    await p.locator(".msg-edit-save").click();
+    await expect(q.locator(".bubble")).toContainText("after", { timeout });
+    await x.close();
+    await y.close();
+  }
   await again.locator(".selfname").click();
   await again.locator("dialog .secondary.danger").click();
   await expect(again.locator(".tabs")).toBeVisible({ timeout });

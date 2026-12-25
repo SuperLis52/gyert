@@ -1,3 +1,6 @@
+import { createCalls } from "./calls.js";
+import { chatActions } from "./actions.js";
+import { installPanel, voiceButton } from "./phone.js";
 import { createPeople } from "./people.js";
 import { rooms } from "./rooms.js";
 import { openGifts } from "./gifts.js";
@@ -27,7 +30,6 @@ import {
   mark,
   field,
   theme,
-  copy,
   date,
   clock,
   bubble,
@@ -201,7 +203,7 @@ function messenger(user, me) {
     search = el("input", {
       placeholder: t.search,
       autocomplete: "off",
-      maxLength: 33,
+      maxLength: 90,
       spellcheck: false,
       autocapitalize: "none",
       required: true,
@@ -262,6 +264,7 @@ function messenger(user, me) {
     searchId = 0;
   const drafts = new Map(),
     replies = new Map();
+  const calls = createCalls({ me, request, root });
   const people = createPeople({
     user,
     me,
@@ -327,6 +330,7 @@ function messenger(user, me) {
     closed = true;
     active = null;
     stop();
+    calls.stop();
     queue.stop();
     drafts.clear();
     replies.clear();
@@ -467,48 +471,49 @@ function messenger(user, me) {
     dialog.replaceChildren(
       div(
         "top",
-        text("h2", t.profile),
+        text("h2", "Настройки", "settings-heading"),
         icon("close", () => dialog.close()),
       ),
       people.dashboard(),
-      copy(
-        location.origin +
-          (["privacy", "terms", "legal", "about", "readyz", "healthz"].includes(
-            user.username,
-          )
-            ? "/u/"
-            : "/") +
-          user.username,
-        t.copyLink,
+      installPanel(),
+      el(
+        "details",
+        { className: "account-group" },
+        text("summary", "Сеансы и безопасность"),
+        text("h3", t.sessions),
+        sessions,
+        securityPanel(false, load),
+        securityPanel(true, load),
       ),
-      text("h3", t.sessions),
-      sessions,
-      securityPanel(false, load),
-      securityPanel(true, load),
-      text("h3", "Ключ переписки"),
-      text(
-        "small",
-        "Сохраните копию перед сменой устройства. При очистке данных браузера без копии доступ к переписке будет потерян.",
-      ),
-      text("code", me.pub.getFingerprint(), "fingerprint"),
-      pass.node,
-      button(
-        "Скачать защищённую копию",
-        async () => {
-          try {
-            const data = await backup(me, pass.input.value);
-            pass.input.value = "";
-            const href = URL.createObjectURL(
-              new Blob([data], { type: "application/octet-stream" }),
-            );
-            el("a", { href, download: "gyert-key.asc" }).click();
-            setTimeout(() => URL.revokeObjectURL(href), 30000);
-          } catch {
-            problem.textContent =
-              "Используйте отдельный пароль от 16 символов.";
-          }
-        },
-        "secondary",
+      el(
+        "details",
+        { className: "account-group backup-group" },
+        text("summary", "Резервная копия ключа"),
+        text("h3", "Ключ переписки"),
+        text(
+          "small",
+          "Сохраните копию перед сменой устройства. При очистке данных браузера без копии доступ к переписке будет потерян.",
+        ),
+        text("code", me.pub.getFingerprint(), "fingerprint"),
+        pass.node,
+        button(
+          "Скачать защищённую копию",
+          async () => {
+            try {
+              const data = await backup(me, pass.input.value);
+              pass.input.value = "";
+              const href = URL.createObjectURL(
+                new Blob([data], { type: "application/octet-stream" }),
+              );
+              el("a", { href, download: "gyert-key.asc" }).click();
+              setTimeout(() => URL.revokeObjectURL(href), 30000);
+            } catch {
+              problem.textContent =
+                "Используйте отдельный пароль от 16 символов.";
+            }
+          },
+          "secondary",
+        ),
       ),
       footer(),
       deletion.node,
@@ -627,7 +632,15 @@ function messenger(user, me) {
     const id = ++searchId;
     found.replaceChildren();
     try {
-      const peer = await request("users/lookup", { username: clean(search) });
+      const value = clean(search).replace("https://gyert.onrender.com/u/", ""),
+        match =
+          /^(?:https:\/\/gyert\.onrender\.com\/)?id\/([1-9][0-9]{0,17})$/i.exec(
+            value,
+          );
+      const peer = await request(
+        "users/lookup",
+        match ? { number: match[1] } : { username: value },
+      );
       if (id !== searchId) return;
       const start = button(
         t.start,
@@ -655,6 +668,11 @@ function messenger(user, me) {
     }
   };
   async function refresh(event) {
+    if (!closed && event?.type === "call") return calls.receive(event);
+    if (event?.type === "typing") {
+      if (active?.id === event.dialog_id) active.typing();
+      return;
+    }
     if (!closed && ["profile.updated", "reconnect"].includes(event?.type))
       reloadPeople();
     if (closed) return;
@@ -726,7 +744,7 @@ function messenger(user, me) {
         ),
         text("strong", "@" + user.username),
         text("code", me.pub.getFingerprint(), "fingerprint"),
-        text("strong", "@" + row.username),
+        text("strong", "@" + person().username),
         text(
           "code",
           shown?.pub.getFingerprint() ?? "Ключ не подтверждён",
@@ -784,6 +802,13 @@ function messenger(user, me) {
       "person-title",
     );
     title.setAttribute("aria-label", "Настройки чата @" + row.username);
+    let typingUntil = 0,
+      lastTyping = 0;
+    function typing() {
+      typingUntil = Date.now() + 3500;
+      updateTitle();
+      setTimeout(updateTitle, 3600);
+    }
     function updateTitle() {
       const p = person();
       title.replaceChildren(
@@ -791,7 +816,14 @@ function messenger(user, me) {
         div(
           "summary",
           text("strong", people.name(p)),
-          text("small", p.nickname ? "@" + row.username : "Настройки чата"),
+          text(
+            "small",
+            typingUntil > Date.now()
+              ? "печатает…"
+              : p.nickname
+                ? "@" + p.username
+                : "Настройки чата",
+          ),
         ),
       );
     }
@@ -800,6 +832,7 @@ function messenger(user, me) {
       "top",
       icon("back", () => history.back()),
       title,
+      calls.buttons(row),
       findInChat,
     );
     const problem = alert(),
@@ -867,13 +900,15 @@ function messenger(user, me) {
       findEarlier.hidden = !earlier;
       const query = searchText.value.trim().toLocaleLowerCase(t.locale);
       const hits = query
-        ? rows.filter(
-            (m) =>
-              !m.failed &&
-              (m.body + " " + (m.attachment?.name ?? ""))
-                .toLocaleLowerCase(t.locale)
-                .includes(query),
-          )
+        ? actions
+            .visible()
+            .filter(
+              (m) =>
+                !m.failed &&
+                (m.body + " " + (m.attachment?.name ?? ""))
+                  .toLocaleLowerCase(t.locale)
+                  .includes(query),
+            )
         : [];
       const index = hits.findIndex((m) => m.id === selected);
       const target = hits.length
@@ -950,6 +985,7 @@ function messenger(user, me) {
       { className: "composer" },
       files.picker,
       files.attach,
+      voiceButton(dialog, files, problem),
       input,
       send,
     );
@@ -957,7 +993,17 @@ function messenger(user, me) {
       loaded = false,
       reading = 0,
       loading = false;
-    const current = { id, updateTitle, pending, read, sync, problem };
+    const current = { id, typing, updateTitle, pending, read, sync, problem };
+    const actions = chatActions({
+      dialog,
+      user,
+      row,
+      queue,
+      chats: () => chats,
+      jumpTo,
+      older,
+      active: () => active === current,
+    });
     active = current;
     root.classList.add("opened");
     showReply();
@@ -965,6 +1011,7 @@ function messenger(user, me) {
       head,
       searchBar,
       scope,
+      actions.bar,
       historyBox,
       down,
       problem,
@@ -1020,13 +1067,15 @@ function messenger(user, me) {
           page++
         ) {
           if (!(await older())) return;
-          const original = rows.find(
-            (item) =>
-              item.verified &&
-              item.seq < msg.seq &&
-              item.sender_id === msg.reply.sender &&
-              item.client_message_id === msg.reply.nonce,
-          );
+          const original = actions
+            .visible()
+            .find(
+              (item) =>
+                item.verified &&
+                item.seq < msg.seq &&
+                item.sender_id === msg.reply.sender &&
+                item.client_message_id === msg.reply.nonce,
+            );
           if (original) {
             jumpTo(original);
             return;
@@ -1044,7 +1093,7 @@ function messenger(user, me) {
       visible.clear();
       const verified = new Map();
       let day;
-      for (const msg of rows) {
+      for (const msg of actions.project(rows)) {
         const stamp = date(msg.created_at);
         if (day !== stamp) {
           day = stamp;
@@ -1083,6 +1132,8 @@ function messenger(user, me) {
             }
           : null;
         const node = bubble(msg, user.id, reply, quote);
+        actions.decorate(node, msg);
+        node.dataset.seq = msg.seq;
         if (msg.verified && msg.attachment && peer)
           node.prepend(fileCard(msg, me, peer, request, dialog));
         node.tabIndex = -1;
@@ -1093,8 +1144,21 @@ function messenger(user, me) {
       }
       if (!rows.length) nodes.push(text("p", t.noMessages, "day"));
       messages.replaceChildren(...nodes);
+      receipts();
       if (!searchBar.hidden) match(null);
       more.hidden = !rows.length || rows[0].seq === 1;
+    }
+    function receipts() {
+      const cursor = chats.find((c) => c.id === id)?.peer_read || 0;
+      for (const node of messages.querySelectorAll(".mine[data-seq]")) {
+        const meta = node.querySelector(".bubble-meta small");
+        if (meta) {
+          meta.dataset.time = meta.textContent.split(" · ")[0];
+          meta.dataset.read = Number(node.dataset.seq) <= cursor ? "yes" : "no";
+          meta.title =
+            meta.dataset.read === "yes" ? "Прочитано" : "Принято сервером";
+        }
+      }
     }
     function pending() {
       pendingBox.replaceChildren(
@@ -1104,8 +1168,13 @@ function messenger(user, me) {
             div(
               "bubble mine pending",
               item.reply ? text("small", item.reply.preview, "quoted") : null,
-              text("span", item.body || item.upload?.file.name),
-              item.upload && !item.busy
+              text(
+                "span",
+                typeof item.body === "object"
+                  ? "Изменение сообщения"
+                  : item.body || item.upload?.file.name,
+              ),
+              (item.upload || typeof item.body === "object") && !item.busy
                 ? button("Отменить", () => queue.cancel(item), "secondary")
                 : null,
               text("small", item.busy ? t.waiting : (item.reason ?? t.failed)),
@@ -1139,6 +1208,7 @@ function messenger(user, me) {
     send.disabled = true;
     async function sync(last) {
       if (active !== current) return;
+      receipts();
       problem.textContent = "";
       try {
         peer = await contact(me, id, request, row.peer_id);
@@ -1217,6 +1287,10 @@ function messenger(user, me) {
       }
     }
     input.oninput = () => {
+      if (input.value && Date.now() - lastTyping > 2500 && !send.disabled) {
+        lastTyping = Date.now();
+        request(path + "/typing", {}).catch(() => {});
+      }
       drafts.set(id, input.value);
       input.rows = Math.min(5, input.value.split("\n").length);
     };

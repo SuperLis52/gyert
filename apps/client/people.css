@@ -143,3 +143,19 @@ img.avatar {
     }
   }
 }
+.account-links {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.account-links button {
+  flex: 1;
+  font-size: 0.84rem;
+  line-height: 1.24;
+  padding: 10px 6px;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+}
+.account-links button:hover {
+  background: var(--tint);
+}

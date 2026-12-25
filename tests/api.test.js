@@ -1,3 +1,4 @@
+import { testCalls } from "./calls.js";
 import { testRooms } from "./rooms.js";
 import { testGifts } from "./gifts.js";
 import { testProfiles } from "./profiles.js";
@@ -196,8 +197,21 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     );
   const alice = await setup(a),
     bob = await setup(b);
-  const fixtures = { t, api, pool, a, b, c, chat, alice, bob };
+  const fixtures = {
+    t,
+    api,
+    pool,
+    a,
+    b,
+    c,
+    chat,
+    alice,
+    bob,
+    password,
+    socket,
+  };
   await testProfiles(fixtures);
+  await testCalls(fixtures);
   await testAttachments(fixtures);
   await testRooms(fixtures);
   await testGifts(fixtures);

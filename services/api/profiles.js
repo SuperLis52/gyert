@@ -1,3 +1,4 @@
+import argon from "argon2";
 import { readKey, readMessage } from "openpgp";
 import { check, username, uuid } from "./security.js";
 import { transaction } from "./db.js";
@@ -112,11 +113,11 @@ async function privateAvatar(pool, owner, value) {
 async function own(c, id) {
   const { rows } = await c.query(
     `
-    SELECT u.id,u.username,coalesce(p.nickname,'') nickname,coalesce(p.bio,'') bio,
+    SELECT u.id,u.username,n.number::text AS number,coalesce(p.nickname,'') nickname,coalesce(p.bio,'') bio,
       p.avatar,coalesce(p.visibility,'contacts') visibility,
       coalesce(p.allow_messages,'everyone') allow_messages,coalesce(p.notify,'all') notify
     FROM users u JOIN identities i ON i.user_id=u.id
-    LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id=$1`,
+    JOIN account_numbers n ON n.user_id=u.id LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id=$1`,
     [id],
   );
   check(rows.length, 401);
@@ -181,7 +182,7 @@ async function locked(pool, owner, fn) {
   });
 }
 
-export function profiles(app, { pool, events, limit }, secured) {
+export function profiles(app, { pool, events, limit, passwordWork }, secured) {
   const profile = "/api/v1/profile",
     contacts = "/api/v1/contacts";
 
@@ -213,6 +214,63 @@ export function profiles(app, { pool, events, limit }, secured) {
     events.publish(viewers, changed);
   }
 
+  app.post(
+    profile + "/username",
+    { ...secured, bodyLimit: 1024 },
+    async (r) => {
+      const owner = r.user.id;
+      limit("rename:" + owner, 6);
+      limit("rename-ip:" + r.ip, 15);
+      const body = payload(r.body, ["username", "password"]);
+      const next = username(body.username);
+      const { password } = body;
+      check(
+        typeof password === "string" &&
+          password.isWellFormed() &&
+          password.length >= 12 &&
+          password.length <= 128 &&
+          !password.includes("\0"),
+        403,
+      );
+      const {
+        rows: [account],
+      } = await pool.query(
+        "SELECT password_hash FROM identities WHERE user_id=$1",
+        [owner],
+      );
+      check(account, 401);
+      check(
+        await passwordWork(() => argon.verify(account.password_hash, password)),
+        403,
+      );
+      try {
+        await transaction(pool, async (c) => {
+          const {
+            rows: [current],
+          } = await c.query(
+            "SELECT password_hash FROM identities WHERE user_id=$1 FOR UPDATE",
+            [owner],
+          );
+          check(current?.password_hash === account.password_hash, 401);
+          const live = await c.query(
+            "SELECT 1 FROM sessions WHERE user_id=$1 AND id=$2 AND expires_at>clock_timestamp() FOR UPDATE",
+            [owner, r.user.session],
+          );
+          check(live.rows.length, 401);
+          const update = await c.query(
+            "UPDATE users SET username=$1 WHERE id=$2 AND username=$3 RETURNING id",
+            [next, owner, r.user.username],
+          );
+          check(update.rows.length, 409);
+        });
+      } catch (error) {
+        if (error.code === "23505") check(false, 409);
+        throw error;
+      }
+      await notify(owner, { visibility: ["everyone"] });
+      return { username: next };
+    },
+  );
   app.get(profile, secured, (r) => own(pool, r.user.id));
   app.post(profile, { ...secured, bodyLimit: 96000 }, async (r) => {
     const owner = r.user.id;

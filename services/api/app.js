@@ -1,3 +1,4 @@
+import { calls } from "./calls.js";
 import { rooms } from "./rooms.js";
 import { gifts } from "./gifts.js";
 import { profiles } from "./profiles.js";
@@ -39,13 +40,13 @@ export async function createApp(pool, env) {
     reply.headers({
       "Cache-Control": "no-store",
       "Content-Security-Policy":
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' wss://" +
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; media-src 'self' blob:; connect-src 'self' wss://" +
         settings.host +
         "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "Strict-Transport-Security": "max-age=31536000",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
     });
     if (["/healthz", "/readyz"].includes(r.url)) return;
     check(r.headers.host === settings.host, 403);
@@ -78,6 +79,7 @@ export async function createApp(pool, env) {
   const secured = auth(app, deps);
   dialogs(app, deps, secured);
   keys(app, deps, secured);
+  calls(app, deps, secured);
   rooms(app, deps, secured);
   gifts(app, deps, secured);
   profiles(app, deps, secured);
@@ -93,6 +95,19 @@ export async function createApp(pool, env) {
   }
   const page = asset("index.html", "text/html; charset=utf-8");
   app.get("/", page);
+  app.get("/id/:number", async (r, reply) => {
+    check(/^[1-9][0-9]{0,17}$/.test(r.params.number), 404);
+    return page(r, reply);
+  });
+  app.get(
+    "/manifest.webmanifest",
+    asset("manifest.webmanifest", "application/manifest+json"),
+  );
+  for (const size of [192, 512])
+    app.get(
+      "/gyert-" + size + ".png",
+      asset("gyert-" + size + ".png", "image/png"),
+    );
   app.get(
     "/openpgp.mjs",
     asset("../../node_modules/openpgp/dist/openpgp.min.mjs", "text/javascript"),
@@ -110,6 +125,13 @@ export async function createApp(pool, env) {
     });
   for (const file of [
     "app.js",
+    "calls.js",
+    "calls.css",
+    "actions.js",
+    "actions.css",
+    "phone.js",
+    "sw.js",
+    "glass.css",
     "people.js",
     "rooms.js",
     "gifts.js",
