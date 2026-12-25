@@ -1,0 +1,270 @@
+:root {
+  color-scheme: dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  --line: #26364b;
+  --blue: #8edfff;
+  background: #090e18;
+  color: #f1f7ff;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  width: min(92%, 1090px);
+  padding-bottom: 80px;
+}
+header,
+header a,
+.summary,
+.hero,
+nav,
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header,
+.hero,
+.summary {
+  justify-content: space-between;
+}
+header {
+  height: 74px;
+  font-weight: 650;
+  font-size: 19px;
+}
+header a {
+  color: inherit;
+}
+header span,
+small {
+  font-size: 0.77rem;
+  letter-spacing: 0.08em;
+  color: var(--blue);
+}
+header span {
+  padding: 5px 12px;
+  border: 1px solid #386a88;
+  border-radius: 20px;
+  letter-spacing: 0.02em;
+}
+a {
+  color: var(--blue);
+  text-decoration: none;
+}
+.hero {
+  background:
+    radial-gradient(circle at 82% 150%, #0e8bc5, transparent 58%),
+    linear-gradient(130deg, #142540, #0c1830);
+  border-radius: 26px;
+  padding: clamp(20px, 4vw, 48px);
+  border: 1px solid #274568;
+  overflow: hidden;
+}
+.hero img {
+  border-radius: 20%;
+  transform: rotate(9deg);
+  box-shadow: 0 10px 24px #0005;
+  width: clamp(70px, 16vw, 174px);
+  height: auto;
+}
+h1 {
+  font-size: clamp(1.7rem, 7.8vw, 5rem);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+  margin: 8px 0;
+}
+h2 {
+  font-size: 1.3rem;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+p {
+  color: #afc1d9;
+  font-size: 0.92rem;
+}
+.hero p {
+  margin: 8px 0 0;
+  color: #d4e7fa;
+}
+.notice {
+  max-width: 780px;
+}
+nav {
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 22px 0;
+}
+button,
+nav a,
+input,
+select {
+  border-radius: 14px;
+  color: inherit;
+  background: #162337;
+  border: 1px solid var(--line);
+  font: inherit;
+  padding: 10px 16px;
+  min-height: 44px;
+  min-width: 0;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button:hover,
+nav a:hover {
+  background: #203755;
+}
+nav a[aria-current],
+#start,
+#copy {
+  background: var(--blue);
+  color: #08213b;
+  font-weight: 650;
+}
+button:disabled {
+  opacity: 0.55;
+}
+.filters {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.filters input {
+  flex: 1 1 270px;
+}
+.filters select {
+  flex: auto;
+}
+#grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: 16px;
+}
+.tile {
+  border-radius: 20px;
+  padding: 8px;
+  background: #111b2b;
+  color: inherit;
+  min-width: 0;
+  transition: transform 0.2s;
+}
+.tile:hover {
+  transform: translateY(-3px);
+}
+.tile img {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  display: block;
+  background: #162437;
+}
+.tile strong,
+.tile span {
+  display: block;
+  margin: 7px 5px 3px;
+  overflow-wrap: anywhere;
+}
+.tile span,
+output {
+  font-size: 0.82rem;
+  color: #a6bdd8;
+}
+dialog,
+.sheet {
+  border: 1px solid #304463;
+  border-radius: 24px;
+  padding: 20px;
+  background: #101b2c;
+  margin-bottom: 12px;
+}
+dialog {
+  width: min(92vw, 440px);
+  padding: 0;
+  max-height: 90dvh;
+  margin: auto;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #02060fbe;
+  backdrop-filter: blur(14px);
+}
+dialog section {
+  padding: 18px 22px;
+}
+#close {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  border-radius: 50%;
+  font-size: 24px;
+  line-height: 1;
+  background: #0009;
+}
+#image {
+  width: 100%;
+  height: min(38dvh, 350px);
+  object-fit: contain;
+  background: #070e1b;
+  display: block;
+}
+#copy {
+  width: 100%;
+  margin-top: 16px;
+}
+#chain {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  font: 13px/1.6 monospace;
+}
+dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+dt {
+  color: #afc1d9;
+}
+dd {
+  margin: 0;
+  text-align: right;
+}
+.sheet {
+  max-width: 640px;
+}
+.sheet input {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+}
+@media (max-width: 600px) {
+  #grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    text-align: center;
+  }
+  .hero p {
+    font-size: 0.8rem;
+  }
+  .tile strong {
+    font-size: 0.9rem;
+  }
+  .filters select {
+    padding-inline: 6px;
+  }
+  .hero img {
+    margin-right: -8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile:hover {
+    transform: none;
+  }
+}

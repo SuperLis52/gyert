@@ -1,3 +1,4 @@
+import { frequency } from "./frequency.js";
 import { expiry } from "./expiry.js";
 import { calls } from "./calls.js";
 import { rooms } from "./rooms.js";
@@ -94,6 +95,7 @@ export async function createApp(pool, env) {
           await readFile(new URL("../../apps/client/" + name, import.meta.url)),
         );
   }
+  frequency(app, deps, secured, asset);
   const page = asset("index.html", "text/html; charset=utf-8");
   app.get("/", page);
   app.get(

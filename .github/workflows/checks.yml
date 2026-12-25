@@ -23,6 +23,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm audit --omit=dev --audit-level=high
+      - name: Verify the TON sandbox collections and their catalog
+        working-directory: tools/ton
+        run: |
+          npm ci --ignore-scripts
+          npm test
       - name: Validate Render schema
         run: |
           curl -fsSL --retry 3 https://render.com/schema/render.yaml.json -o "$RUNNER_TEMP/schema.json"

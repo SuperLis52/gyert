@@ -11,3 +11,5 @@
 !db/
 !db/migrations/
 !db/migrations/*.sql
+!apps/client/ton-art/
+!apps/client/ton-art/*.png

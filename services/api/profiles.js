@@ -265,6 +265,10 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
             [next, owner, r.user.username],
           );
           check(update.rows.length, 409);
+          if (next !== r.user.username)
+            await c.query("DELETE FROM frequency_trials WHERE seller=$1", [
+              owner,
+            ]);
         });
       } catch (error) {
         if (error.code === "23505") check(false, 409);

@@ -151,3 +151,14 @@ test("Render accepts a multiline CA without an external secret file", async () =
   assert.equal(config.ssl.rejectUnauthorized, true);
   assert.throws(() => serviceDatabase({ ...env, GYERT_CA_PEM: "invalid" }));
 });
+
+test("Frequency keeps reserved handles out of new registrations without locking out existing owners", async () => {
+  const { username, lookupName } = await import("../services/api/security.js");
+  const { catalog, handles, quote } = await import("../apps/client/catalog.js");
+  assert.equal(catalog.length, 138);
+  for (const name of handles) assert.throws(() => username(name));
+  assert.equal(lookupName("RAZRAB"), "razrab");
+  assert.equal(quote(4999), null);
+  assert.deepEqual(quote(5000), { fee: 100, net: 2900 });
+  assert.deepEqual(quote(10000), { fee: 200, net: 7800 });
+});

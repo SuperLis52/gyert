@@ -168,6 +168,71 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
       assert.match(rows[0].password_hash, /^\$argon2id\$/);
     },
   );
+  await t.test(
+    "Frequency auction membership, ownership, bid increment, extension, expiry and cancellation",
+    async () => {
+      const path = "frequency/trials";
+      await api(path, "", null, 401);
+      const offer = { handle: a.data.username, cents: 5000 };
+      await api(path, b.cookie, offer, 400);
+      await api(path, a.cookie, { ...offer, cents: 4999 }, 400);
+      const lot = (await api(path, a.cookie, offer)).data;
+      await api(path, a.cookie, offer, 409);
+      const bid = path + "/" + lot.id + "/bid",
+        drop = path + "/" + lot.id + "/withdraw";
+      await api(drop, b.cookie, {}, 404);
+      await api(bid, a.cookie, { cents: 10000 }, 409);
+      await api(bid, b.cookie, { cents: 5249 }, 409);
+      await pool.query(
+        "UPDATE frequency_trials SET ends=now()+interval '2 minutes' WHERE id=$1",
+        [lot.id],
+      );
+      const placed = (await api(bid, b.cookie, { cents: 5250 })).data;
+      assert.ok(Date.parse(placed.ends) - Date.now() > 800000);
+      await api(bid, b.cookie, { cents: 6000 }, 409);
+      await api(bid, c.cookie, { cents: 5512 }, 409);
+      await api(bid, c.cookie, { cents: 5513 });
+      const [entry] = (await api(path, c.cookie)).data.rows;
+      assert.equal(entry.leading, true);
+      assert.equal(entry.amount, 5513);
+      assert.equal(entry.bidder, undefined);
+      await pool.query(
+        "UPDATE frequency_trials SET ends=now()-interval '1 minute' WHERE id=$1",
+        [lot.id],
+      );
+      await api(bid, b.cookie, { cents: 6000 }, 409);
+      await api(drop, a.cookie, {});
+      assert.equal((await api(path, a.cookie)).data.rows.length, 0);
+    },
+  );
+  await t.test(
+    "Frequency resolves TON sandbox images, metadata and catalog entries",
+    async () => {
+      for (const path of [
+        "frequency",
+        "catalog.js",
+        "tonconnect-manifest.json",
+        "ton/meta/names.json",
+        "ton/meta/developer-001.json",
+        "ton/art/names-001.png",
+        "ton/sandbox/genesis-100",
+      ]) {
+        const res = await app.inject({ url: "/" + path, headers: { host } });
+        assert.equal(res.statusCode, 200, path);
+        if (path.endsWith(".png"))
+          assert.equal(res.rawPayload.readUInt32BE(), 0x89504e47);
+      }
+      assert.equal(
+        (
+          await app.inject({
+            url: "/ton/meta/names-012.json",
+            headers: { host },
+          })
+        ).statusCode,
+        404,
+      );
+    },
+  );
   await t.test("02 concurrent redemption has exactly one winner", async () => {
     const { code } = await invite();
     const attempts = await Promise.all(

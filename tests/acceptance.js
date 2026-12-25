@@ -151,6 +151,30 @@ async function run() {
     right = await cb.newPage();
   stage = "01,02";
   await Promise.all([register(left, a, "A"), register(right, b, "B")]);
+  if (ci) {
+    stage = "frequency";
+    const first = await ca.newPage(),
+      second = await cb.newPage();
+    await first.goto(origin + "/frequency#names");
+    await expect(first.locator(".tile")).toHaveCount(11);
+    await first.locator(".tile").first().click();
+    await expect(first.locator("#name")).toHaveText("@e");
+    await expect(first.locator("#chain")).toContainText("SHA-256");
+    await first.locator("#close").click();
+    await first.locator('[href="#auctions"]').click();
+    await expect(first.locator("#net")).toHaveText("$29.00");
+    await first.locator("#start").click();
+    await expect(first.locator("#lots strong")).toContainText(a.username);
+    await second.goto(origin + "/frequency#auctions");
+    await second.locator("#lots button").click();
+    await expect(second.locator("#lots")).toContainText("Ваша ставка лидирует");
+    await first.locator("#refresh").click();
+    await expect(first.locator("#lots")).toContainText("$52.50");
+    await first.locator("#lots button").click();
+    await expect(first.locator("#lots strong")).toHaveCount(0);
+    await first.close();
+    await second.close();
+  }
   stage = "04";
   await Promise.all([find(left, b), find(right, a)]);
   stage = "05";

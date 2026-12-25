@@ -188,12 +188,12 @@ export function createPeople({
       el(
         "a",
         {
-          href: "/collection/developer",
+          href: "/frequency",
           target: "_blank",
           rel: "noopener",
           className: "gallery-link",
         },
-        "Коллекция · Разработчик ↗",
+        "Frequency · Коллекции и имена",
       ),
       el(
         "details",

@@ -1,3 +1,4 @@
+import { handles } from "../../apps/client/catalog.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import argon from "argon2";
 export const passwordOptions = {
@@ -16,7 +17,7 @@ export function uuid(value) {
   );
   return value.toLowerCase();
 }
-export function username(value) {
+function validName(value) {
   check(typeof value === "string" && /^[a-z][a-z0-9]{4,31}$/i.test(value));
   const name = value.toLowerCase();
   check(
@@ -56,8 +57,43 @@ export function username(value) {
   );
   return name;
 }
+export function username(value) {
+  const name = validName(value);
+  check(
+    !handles.includes(name) &&
+      ![
+        "frequency",
+        "wallet",
+        "market",
+        "auction",
+        "gifts",
+        "genesis",
+        "verification",
+        "payments",
+        "exchange",
+        "reports",
+        "safety",
+        "guard",
+        "abuse",
+        "appeal",
+        "account",
+        "assistant",
+        "music",
+        "business",
+        "gyertbot",
+        "translator",
+        "translate",
+        "updates",
+        "channels",
+        "notifications",
+        "notification",
+        "deleted",
+      ].includes(name),
+  );
+  return name;
+}
 export const lookupName = (value) =>
-  typeof value === "string" && /^dev$/i.test(value) ? "dev" : username(value);
+  typeof value === "string" && /^dev$/i.test(value) ? "dev" : validName(value);
 export function config(env) {
   const origin =
     env.APP_ORIGIN ||

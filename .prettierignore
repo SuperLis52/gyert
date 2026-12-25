@@ -20,3 +20,6 @@ playwright-report
 /RELEASE_CHECKLIST.md
 
 /tools/collectibles/
+
+/apps/client/ton-proof.json
+/tools/ton/package-lock.json

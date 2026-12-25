@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#090e18" />
+    <title>Frequency · Gyert</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/frequency.css" />
+    <script type="module" src="/frequency.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/"><img src="/mark.svg" width="36" height="36" alt="" />Gyert</a
+      ><span>TON Sandbox</span>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <small>GYERT · 01</small>
+          <h1>Frequency</h1>
+          <p>Коллекционные имена и подарки Gyert</p>
+        </div>
+        <img
+          src="/ton/art/genesis-001.png"
+          alt="Genesis 001"
+          width="154"
+          height="154"
+        />
+      </section>
+      <p class="notice">
+        Тестовый выпуск в изолированной сети TON. Без оплаты, передачи прав на
+        юзернеймы и выпуска в публичной сети.
+      </p>
+      <nav aria-label="Разделы">
+        <a href="#developer">Developer</a><a href="#names">Имена</a
+        ><a href="#genesis">Genesis</a><a href="#auctions">Аукционы</a>
+      </nav>
+      <section id="browse">
+        <div class="filters">
+          <input
+            type="search"
+            aria-label="Поиск по коллекции"
+            placeholder="Имя, номер или модель"
+          /><select aria-label="Фон">
+            <option value="">Все фоны</option></select
+          ><select aria-label="Узор">
+            <option value="">Все узоры</option>
+          </select>
+        </div>
+        <div class="summary">
+          <h2 id="heading"></h2>
+          <output id="count"></output>
+        </div>
+        <div id="grid"></div>
+      </section>
+      <section id="trial-panel" hidden>
+        <h2>Пробный аукцион</h2>
+        <p>
+          Только для зарегистрированных участников. Ставки условные. Ваш
+          юзернейм будет виден участникам. Снять лот можно в любой момент. Смена
+          имени закроет лот.
+        </p>
+        <div class="sheet">
+          <label
+            >Начальная ставка в тестовых долларах<input
+              type="number"
+              step="0.01"
+              min="50"
+              max="1000000"
+              value="50"
+              id="amount"
+          /></label>
+          <dl>
+            <dt>Выпуск</dt>
+            <dd>$20.00</dd>
+            <dt>Комиссия 2%</dt>
+            <dd id="fee"></dd>
+            <dt>Возврат при своей победе</dt>
+            <dd id="net"></dd>
+          </dl>
+          <p>
+            Аукцион длится 7 дней. Минимальный шаг 5%. Ставка в последние 15
+            минут продлевает торги до 15 минут с момента ставки.
+          </p>
+          <button id="start" hidden>Создать лот</button
+          ><a href="/" id="login" hidden>Войти в Gyert</a>
+        </div>
+        <div class="summary">
+          <h2>Лоты</h2>
+          <button id="refresh">Обновить</button>
+        </div>
+        <p id="status" role="status"></p>
+        <div id="lots"></div>
+      </section>
+    </main>
+    <dialog aria-labelledby="name">
+      <button id="close" aria-label="Закрыть">×</button
+      ><img id="image" alt="" />
+      <section>
+        <small id="series"></small>
+        <h2 id="name"></h2>
+        <dl id="traits"></dl>
+        <details>
+          <summary>Данные TON Sandbox</summary>
+          <p id="chain"></p>
+          <a id="meta">Метаданные JSON</a>
+        </details>
+        <button id="copy">Скопировать ссылку</button>
+      </section>
+    </dialog>
+  </body>
+</html>
