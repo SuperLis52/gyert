@@ -25,6 +25,7 @@ export function outbox(request, changed, encrypt, checkRetry) {
         client_message_id,
         body: item.cipher,
         format: "openpgp-v1",
+        ...item.extra,
         ...(item.attachment ? { attachment_id: item.attachment.id } : {}),
       });
       remove(item);
@@ -62,13 +63,14 @@ export function outbox(request, changed, encrypt, checkRetry) {
     }
   }
   return {
-    add(chat, body, reply, upload, recipient) {
+    add(chat, body, reply, upload, recipient, extra = {}) {
       const item = {
         chat,
         body,
         reply,
         upload,
         recipient,
+        extra,
         client_message_id: crypto.randomUUID(),
         attempt: 0,
       };

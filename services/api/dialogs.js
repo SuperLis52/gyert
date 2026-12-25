@@ -1,3 +1,4 @@
+import { messageTTL } from "./expiry.js";
 import { mayMessage } from "./profiles.js";
 import { linkAttachment } from "./attachments.js";
 import { validateCipher } from "./keys.js";
@@ -63,8 +64,8 @@ export function dialogs(app, { pool, events, limit }, secured) {
       (
         await pool.query(
           `
- SELECT d.id,u.username,d.updated_at,d.last_seq,u.id AS peer_id,coalesce((SELECT seq FROM read_cursors WHERE dialog_id=d.id AND user_id=u.id),0) AS peer_read, EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id) AS blocked,
- (SELECT count(*)::int FROM messages n WHERE n.dialog_id=d.id AND n.seq>COALESCE(rc.seq,0) AND n.sender_id<>$1) AS unread
+ SELECT d.id,u.username,d.updated_at,d.last_seq,u.id AS peer_id,(SELECT count(*)::int FROM visible_messages v WHERE v.dialog_id=d.id AND v.deleted) AS removed,coalesce((SELECT seq FROM read_cursors WHERE dialog_id=d.id AND user_id=u.id),0) AS peer_read, EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id) AS blocked,
+ (SELECT count(*)::int FROM visible_messages n WHERE NOT n.deleted AND n.dialog_id=d.id AND n.seq>COALESCE(rc.seq,0) AND n.sender_id<>$1) AS unread
  FROM members mb JOIN dialogs d ON d.id=mb.dialog_id JOIN users u ON u.id=mb.peer_id
 
  LEFT JOIN read_cursors rc ON rc.dialog_id=d.id AND rc.user_id=mb.user_id
@@ -123,6 +124,16 @@ export function dialogs(app, { pool, events, limit }, secured) {
       events.publish([peer], { type: "typing", dialog_id: id });
     return { ok: true };
   });
+  app.get(root + "/:id/deleted", secured, async (r) => {
+    const id = uuid(r.params.id);
+    await member(pool, id, r.user.id);
+    return (
+      await pool.query(
+        "SELECT id,edit_of FROM visible_messages WHERE dialog_id=$1 AND deleted AND seq>=$2",
+        [id, number(r.query.from ?? "0")],
+      )
+    ).rows;
+  });
   const path = root + "/:id/messages";
   app.get(path, secured, async (r) => {
     const id = uuid(r.params.id);
@@ -133,7 +144,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
     const count = number(size, 1, 80);
     await member(pool, id, r.user.id);
     const { rows } = await pool.query(
-      `SELECT * FROM messages WHERE dialog_id=$1 AND seq ${forward ? ">" : "<"} $2 ORDER BY seq ${forward ? "ASC" : "DESC"} LIMIT $3`,
+      `SELECT * FROM visible_messages WHERE dialog_id=$1 AND seq ${forward ? ">" : "<"} $2 ORDER BY seq ${forward ? "ASC" : "DESC"} LIMIT $3`,
       [id, cursor, count],
     );
     return forward ? rows : rows.reverse();
@@ -154,6 +165,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
         [id, sender, nonce],
       );
       if (rows.length) {
+        await messageTTL(c, rows[0], r.body, true);
         check(rows[0].body === body, 409);
         const files = await c.query(
           "SELECT id FROM attachments WHERE message_id=$1",
@@ -181,6 +193,7 @@ export function dialogs(app, { pool, events, limit }, secured) {
     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
         [id, sender, nonce, next.rows[0].last_seq, "openpgp-v1", body],
       );
+      await messageTTL(c, saved.rows[0], r.body);
       if (attachmentId)
         await linkAttachment(
           c,

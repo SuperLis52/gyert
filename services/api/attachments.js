@@ -210,7 +210,7 @@ export function attachments(app, { pool, limit }, secured) {
       SELECT a.id,a.ciphertext FROM attachments a
       JOIN dialogs d ON d.id=a.dialog_id
       WHERE a.dialog_id=$1 AND a.id=$2 AND $3 IN (d.lo,d.hi)
-        AND (a.message_id IS NOT NULL OR (a.sender_id=$3 AND a.created_at>${age}))`,
+        AND (a.message_id IS NULL OR EXISTS (SELECT FROM visible_messages x WHERE x.id=a.message_id AND NOT x.deleted)) AND (a.message_id IS NOT NULL OR (a.sender_id=$3 AND a.created_at>${age}))`,
       [uuid(r.params.id), uuid(r.params.attachment), r.user.id],
     );
     check(rows.length, 404);

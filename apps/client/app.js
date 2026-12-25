@@ -1,9 +1,10 @@
+import { organizer } from "./organizer.js";
+import { createPresence } from "./presence.js";
 import { createCalls } from "./calls.js";
 import { chatActions } from "./actions.js";
 import { installPanel, voiceButton } from "./phone.js";
 import { createPeople } from "./people.js";
 import { rooms } from "./rooms.js";
-import { openGifts } from "./gifts.js";
 import { attachPicker, uploadFile, fileCard } from "./media.js";
 import {
   verifiedContact,
@@ -233,11 +234,6 @@ function messenger(user, me) {
         () => rooms({ dialog, user, request }),
         "community",
       ),
-      button(
-        "Gyert Gifts",
-        () => openGifts({ dialog, request, settings: profile }),
-        "gifts-launch",
-      ),
     ),
     searchBox,
     found,
@@ -264,6 +260,15 @@ function messenger(user, me) {
     searchId = 0;
   const drafts = new Map(),
     replies = new Map();
+  const presence = createPresence({ user, request });
+  const org = organizer({
+    me,
+    dialog,
+    chats: () => chats,
+    changed: drawList,
+    open,
+  });
+  side.insertBefore(org.bar, list);
   const calls = createCalls({ me, request, root });
   const people = createPeople({
     user,
@@ -330,6 +335,7 @@ function messenger(user, me) {
     closed = true;
     active = null;
     stop();
+    presence.stop();
     calls.stop();
     queue.stop();
     drafts.clear();
@@ -476,6 +482,7 @@ function messenger(user, me) {
       ),
       people.dashboard(),
       installPanel(),
+      presence.setting(),
       el(
         "details",
         { className: "account-group" },
@@ -538,6 +545,7 @@ function messenger(user, me) {
           try {
             await request("account/delete", { password });
             await forget(user.id);
+            await org.erase().catch(() => {});
             exit();
           } catch {
             problem.textContent =
@@ -582,7 +590,7 @@ function messenger(user, me) {
   function drawList() {
     const pos = list.scrollTop;
     list.replaceChildren(
-      ...chats.map((row) => {
+      ...org.filter(chats).map((row) => {
         const line = button(
           "",
           () => open(row),
@@ -617,6 +625,7 @@ function messenger(user, me) {
             row.unread ? text("b", String(row.unread)) : null,
           ),
         );
+        org.bind(line, row);
         return line;
       }),
     );
@@ -796,9 +805,43 @@ function messenger(user, me) {
       t.findText,
     );
     const person = () => people.find(row.peer_id, row.username);
+    const ttl = el(
+      "select",
+      { className: "timer-choice" },
+      ...[
+        ["0", "Не удалять"],
+        ["60", "Через минуту"],
+        ["3600", "Через час"],
+        ["86400", "Через сутки"],
+        ["604800", "Через неделю"],
+      ].map(([value, label]) => el("option", { value }, label)),
+    );
+    const reminder = button("", () => title.click(), "timer-note");
+    reminder.hidden = true;
+    ttl.onchange = () => {
+      reminder.hidden = ttl.value === "0";
+      reminder.textContent =
+        "Автоудаление · " + ttl.selectedOptions[0].textContent;
+    };
     const title = button(
       "",
-      () => people.person(person(), security),
+      () => {
+        people.person(person(), security);
+        dialog
+          .querySelector(".verify-key")
+          ?.after(
+            el(
+              "label",
+              {},
+              "Удалять мои новые сообщения",
+              ttl,
+              text(
+                "small",
+                "Для этого чата до выхода из него. Отсчёт с отправки.",
+              ),
+            ),
+          );
+      },
       "person-title",
     );
     title.setAttribute("aria-label", "Настройки чата @" + row.username);
@@ -826,6 +869,7 @@ function messenger(user, me) {
           ),
         ),
       );
+      title.querySelector(".summary").append(presence.label(row.id));
     }
     updateTitle();
     const head = div(
@@ -999,6 +1043,15 @@ function messenger(user, me) {
       user,
       row,
       queue,
+      saveText: org.saveText,
+      async removeMessage(m) {
+        try {
+          await request(path + "/messages/" + m.id + "/delete", {});
+          await refresh();
+        } catch (e) {
+          problem.textContent = errorText(e);
+        }
+      },
       chats: () => chats,
       jumpTo,
       older,
@@ -1012,6 +1065,7 @@ function messenger(user, me) {
       searchBar,
       scope,
       actions.bar,
+      reminder,
       historyBox,
       down,
       problem,
@@ -1088,7 +1142,22 @@ function messenger(user, me) {
         finding = false;
       }
     }
+    let removed = 0,
+      expiryTimer;
     function draw() {
+      clearTimeout(expiryTimer);
+      let nearest = Infinity;
+      for (const m of rows)
+        if (m.expires_at && !m.deleted) {
+          const left = Date.parse(m.expires_at) - Date.now();
+          if (left <= 0) redact(m);
+          else nearest = Math.min(nearest, left);
+        }
+      if (Number.isFinite(nearest))
+        expiryTimer = setTimeout(() => {
+          if (active === current) draw();
+        }, nearest + 50);
+
       const nodes = [];
       visible.clear();
       const verified = new Map();
@@ -1133,6 +1202,16 @@ function messenger(user, me) {
           : null;
         const node = bubble(msg, user.id, reply, quote);
         actions.decorate(node, msg);
+        if (msg.expires_at && !msg.deleted)
+          node.append(
+            text(
+              "small",
+              "Исчезнет " +
+                date(msg.expires_at) +
+                " · " +
+                clock(msg.expires_at),
+            ),
+          );
         node.dataset.seq = msg.seq;
         if (msg.verified && msg.attachment && peer)
           node.prepend(fileCard(msg, me, peer, request, dialog));
@@ -1206,7 +1285,29 @@ function messenger(user, me) {
       }
     }
     send.disabled = true;
+    function redact(m) {
+      if (replies.get(id)?.nonce === m.client_message_id) {
+        replies.delete(id);
+        showReply();
+      }
+      Object.assign(m, {
+        deleted: true,
+        body: "Удалено",
+        attachment: undefined,
+        verified: false,
+        reply: undefined,
+      });
+    }
     async function sync(last) {
+      const count = chats.find((c) => c.id === id)?.removed || 0;
+      if (rows.length && removed !== count) {
+        const gone = await request(path + "/deleted?from=" + rows[0].seq);
+        if (active !== current) return;
+        const ids = new Set(gone.map((m) => m.id));
+        for (const m of rows) if (ids.has(m.id)) redact(m);
+        draw();
+      }
+      removed = count;
       if (active !== current) return;
       receipts();
       problem.textContent = "";
@@ -1315,7 +1416,14 @@ function messenger(user, me) {
       }
       if (!peer || send.disabled) return;
       problem.textContent = "";
-      queue.add(id, input.value, replies.get(id), upload, row.peer_id);
+      queue.add(
+        id,
+        input.value,
+        replies.get(id),
+        upload,
+        row.peer_id,
+        +ttl.value ? { ttl_seconds: +ttl.value } : {},
+      );
       files.clear();
       replies.delete(id);
       showReply();

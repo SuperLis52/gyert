@@ -26,6 +26,7 @@ export function projectHistory(rows) {
     messages = [];
   let pin = null;
   for (const raw of rows) {
+    if (raw.deleted && raw.edit_of) continue;
     if (typeof raw.body === "string") {
       const m = { ...raw, reactions: new Map() };
       messages.push(m);
@@ -89,6 +90,8 @@ export function chatActions({
   user,
   row,
   queue,
+  saveText,
+  removeMessage,
   chats,
   jumpTo,
   older,
@@ -127,6 +130,7 @@ export function chatActions({
       undefined,
       undefined,
       row.peer_id,
+      op === "edit" ? { edit_of: m.id } : {},
     );
   }
   const preview = (m) =>
@@ -330,6 +334,9 @@ export function chatActions({
         }),
       ),
       div("custom-react", other, custom),
+      m.body.trim() && saveText
+        ? button("В избранное", () => saveText(m.body), "secondary msg-save")
+        : null,
       own
         ? button(
             "Убрать реакцию " + own,
@@ -363,21 +370,23 @@ export function chatActions({
             "secondary msg-select",
           )
         : null,
-      mine ? button("Изменить", () => edit(m), "secondary msg-edit") : null,
+      mine && !m.expires_at
+        ? button("Изменить", () => edit(m), "secondary msg-edit")
+        : null,
       mine
         ? button(
-            "Скрыть у обоих",
+            "Удалить у обоих",
             () =>
               sheet(
-                "Скрыть сообщение?",
+                "Удалить сообщение?",
                 text(
                   "p",
-                  "После синхронизации Gyert скроет сообщение и вложение у обоих. Шифротекст останется на сервере. Старые версии приложения и сохранённые копии могут показывать оригинал.",
+                  "Gyert удалит сообщение, его редакции и файл из рабочей базы. Сохранённые копии останутся.",
                 ),
                 button(
-                  "Скрыть у обоих",
+                  "Удалить у обоих",
                   () => {
-                    dispatch(m, "hide", null);
+                    removeMessage(m);
                     close();
                   },
                   "danger msg-hide-confirm",

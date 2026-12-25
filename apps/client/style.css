@@ -2,7 +2,7 @@
 @import "./actions.css";
 @import "./people.css";
 @import "./rooms.css";
-@import "./gifts.css";
+@import "./organizer.css";
 :root {
   color-scheme: light;
   --paper: #fff;
@@ -1081,7 +1081,6 @@ dialog audio {
     transition: color 0.22s;
   }
   .rooms > .top,
-  .gift-grid,
   .preference,
   .room-feed,
   .room-results {

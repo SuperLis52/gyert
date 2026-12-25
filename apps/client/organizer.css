@@ -1,0 +1,55 @@
+.org-bar,
+.org-entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.org-bar {
+  padding: 0 10px 6px;
+  flex: none;
+}
+.org-filter,
+.org-bar button {
+  border: 0;
+  border-radius: 16px;
+  font: inherit;
+  font-size: 0.81rem;
+  padding: 6px 9px;
+  min-height: 38px;
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--soft);
+}
+.org-filter {
+  flex: 1;
+  min-width: 0;
+}
+.org-bar button {
+  flex: none;
+}
+.org-entry {
+  justify-content: space-between;
+}
+.org-entry .secondary {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.org-note-card {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 16px;
+}
+.org-notes {
+  display: grid;
+  gap: 10px;
+}
+.org-saved-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.org-title,
+.org-chat,
+.org-membership {
+  overflow-wrap: anywhere;
+}

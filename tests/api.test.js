@@ -1,6 +1,6 @@
+import { testExpiry } from "./expiry.js";
 import { testCalls } from "./calls.js";
 import { testRooms } from "./rooms.js";
-import { testGifts } from "./gifts.js";
 import { testProfiles } from "./profiles.js";
 import { testAttachments } from "./attachments.js";
 import "fake-indexeddb/auto";
@@ -213,8 +213,10 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
   await testProfiles(fixtures);
   await testCalls(fixtures);
   await testAttachments(fixtures);
+  await testExpiry(fixtures);
   await testRooms(fixtures);
-  await testGifts(fixtures);
+  await api("gifts", a.cookie, { action: "claim" }, 404);
+  await api("gifts", a.cookie, null, 404);
   const toBob = { chat: chat.slice(8), peer: b.data.id, pub: bob.pub };
   const toAlice = { chat: chat.slice(8), peer: a.data.id, pub: alice.pub };
   await t.test(

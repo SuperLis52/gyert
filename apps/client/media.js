@@ -94,6 +94,7 @@ export async function uploadFile(me, to, item, request) {
 
 function viewMedia(url, kind, shape, name) {
   if (!kind) return null;
+  if (kind === "video/webm" && name === "Голосовое.webm") kind = "audio/webm";
   if (kind.startsWith("image/"))
     return el("img", { src: url, alt: name, className: "full-photo" });
   const video = kind.startsWith("video/");
@@ -214,7 +215,7 @@ export function attachPicker({ input, dialog, problem }) {
       const view = viewMedia(installURL(dialog, file), kind, shape, file.name);
       if (view) preview.append(view);
       else preview.append(text("strong", t.document, "file-mark"));
-      if (kind.startsWith("video/")) {
+      if (kind.startsWith("video/") && view.querySelector("video")) {
         const choices = el(
           "fieldset",
           { className: "shapes" },

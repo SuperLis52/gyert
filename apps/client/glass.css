@@ -254,3 +254,29 @@ dialog[open]:has(.settings-heading) {
     transform: translateY(-2px);
   }
 }
+.timer-note {
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 16px;
+  margin: 0 12px;
+}
+.timer-choice {
+  font: inherit;
+  background: var(--soft);
+  color: var(--ink);
+  padding: 12px;
+  border: 0;
+  border-radius: 14px;
+}
+.presence-label {
+  color: var(--accent);
+}
+@media (max-height: 610px) {
+  aside > .top {
+    padding-block: 4px;
+  }
+  aside .search,
+  .explore {
+    margin-bottom: 5px;
+  }
+}

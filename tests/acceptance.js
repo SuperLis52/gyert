@@ -61,7 +61,10 @@ async function observe(page) {
     if (r.method() === "POST" && r.url().endsWith("/messages")) {
       const payload = r.postDataJSON();
       if (
-        Object.keys(payload).sort().join(",") !==
+        Object.keys(payload)
+          .filter((k) => !["ttl_seconds", "edit_of"].includes(k))
+          .sort()
+          .join(",") !==
           (payload.attachment_id
             ? "attachment_id,body,client_message_id,format"
             : "body,client_message_id,format") ||
@@ -583,11 +586,9 @@ async function run() {
       });
       await left.keyboard.press("Escape");
     }
-    stage = "collectibles";
-    await left.locator(".gifts-launch").click();
-    await expect(left.locator(".gift-soon")).toContainText("Скоро");
-    await left.getByRole("button", { name: "Получить набор" }).click();
-    await expect(left.locator(".gift-item")).toHaveCount(3, { timeout });
+    await expect(left.locator(".gifts-launch")).toHaveCount(0);
+    await left.locator(".org-saved").click();
+    await expect(left.locator(".org-note")).toBeVisible({ timeout });
     await left.keyboard.press("Escape");
   }
   stage = "09,13";
@@ -632,6 +633,21 @@ async function run() {
     await p.locator(".msg-edit-value").fill("after");
     await p.locator(".msg-edit-save").click();
     await expect(q.locator(".bubble")).toContainText("after", { timeout });
+    stage = "erase";
+    await p.locator(".msg-menu").click();
+    await p.locator(".msg-hide").click();
+    await p.locator(".msg-hide-confirm").click();
+    await expect(q.locator(".bubble")).toHaveCount(1, { timeout });
+    await expect(q.locator(".bubble")).toContainText("Удалено", { timeout });
+    stage = "voice-note";
+    await p.locator(".voice").click();
+    await expect(p.locator("dialog strong")).toContainText("1 с", { timeout });
+    await p.getByRole("button", { name: "Прослушать", exact: true }).click();
+    await expect(p.locator("dialog audio")).toBeVisible({ timeout });
+    await p.locator("dialog .primary").click();
+    await p.locator(".composer button[type=submit]").click();
+    await q.locator(".file-card").click({ timeout });
+    await expect(q.locator("dialog audio")).toBeVisible({ timeout });
     await x.close();
     await y.close();
   }

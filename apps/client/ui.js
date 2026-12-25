@@ -110,7 +110,9 @@ export function bubble(m, user, reply, quote) {
   const mine = m.sender_id === user;
   return div(
     "bubble" + (mine ? " mine" : ""),
-    m.format === "test-text-v1" ? text("strong", t.legacy, "legacy") : null,
+    !m.deleted && m.format === "test-text-v1"
+      ? text("strong", t.legacy, "legacy")
+      : null,
     quote,
     text("span", m.body),
     div(

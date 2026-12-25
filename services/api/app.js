@@ -1,6 +1,6 @@
+import { expiry } from "./expiry.js";
 import { calls } from "./calls.js";
 import { rooms } from "./rooms.js";
-import { gifts } from "./gifts.js";
 import { profiles } from "./profiles.js";
 import { attachments } from "./attachments.js";
 import { keys } from "./keys.js";
@@ -81,10 +81,11 @@ export async function createApp(pool, env) {
   keys(app, deps, secured);
   calls(app, deps, secured);
   rooms(app, deps, secured);
-  gifts(app, deps, secured);
   profiles(app, deps, secured);
   attachments(app, deps, secured);
   events.attach(app, secured);
+  events.presence(app, secured, deps);
+  expiry(app, deps, secured);
   function asset(name, mime) {
     return async (_, reply) =>
       reply
@@ -126,6 +127,9 @@ export async function createApp(pool, env) {
   for (const file of [
     "app.js",
     "calls.js",
+    "organizer.js",
+    "organizer.css",
+    "presence.js",
     "calls.css",
     "actions.js",
     "actions.css",
@@ -134,10 +138,8 @@ export async function createApp(pool, env) {
     "glass.css",
     "people.js",
     "rooms.js",
-    "gifts.js",
     "people.css",
     "rooms.css",
-    "gifts.css",
     "media.js",
     "legal.js",
     "vault.js",
