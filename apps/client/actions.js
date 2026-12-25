@@ -109,7 +109,7 @@ export function chatActions({
   function sheet(title, ...kids) {
     dialog.replaceChildren(
       div("top", text("h2", title, "msg-sheet-title"), icon("close", close)),
-      ...kids,
+      ...kids.filter((item) => item != null),
     );
     if (!dialog.open) {
       dialog.showModal();
@@ -419,7 +419,7 @@ export function chatActions({
     let swipedUntil = 0;
     node.onclick = (e) => {
       if (
-        !window.matchMedia?.("(pointer: coarse)").matches ||
+        !globalThis.matchMedia?.("(pointer: coarse)").matches ||
         Date.now() < swipedUntil ||
         dialog.open ||
         e.target.closest("button,a,video,input,audio") ||
@@ -490,10 +490,11 @@ export function chatActions({
         reply?.();
       }
     };
-    node.onpointercancel =
-      node.onpointerleave =
-      node.onlostpointercapture =
-        cancel;
+    node.onpointercancel = node.onpointerleave = cancel;
+    node.onlostpointercapture = (e) => {
+      // Capturing on the bubble releases the touch target inside it first.
+      if (e.target === node) cancel();
+    };
     node.oncontextmenu = (e) => {
       cancel();
       if (dialog.open) {

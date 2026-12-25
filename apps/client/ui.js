@@ -1,6 +1,7 @@
 import { t } from "./ru.js";
 // Static paths only. User input is always inserted as text nodes.
 const glyphs = {
+  pin: "M14 3l7 7-3 1-4 4-1 5-9-9 5-1 4-4zM9 15l-6 6",
   bookmark: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z",
   folder:
     "M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm0 3h18",
@@ -45,13 +46,16 @@ export function icon(name, onclick, className = "icon", label = t[name]) {
   const btn = button("", onclick, className);
   btn.title = label;
   btn.setAttribute("aria-label", label);
+  btn.append(symbol(name));
+  return btn;
+}
+export function symbol(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   const path = document.createElementNS(svg.namespaceURI, "path");
   path.setAttribute("d", glyphs[name]);
   svg.append(path);
-  btn.append(svg);
-  return btn;
+  return svg;
 }
 export const mark = () =>
   el("img", { src: "/mark.svg", alt: "", width: 50, height: 50 });

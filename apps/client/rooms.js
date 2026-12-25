@@ -20,7 +20,7 @@ export function rooms({ dialog, request }) {
         icon("close", () => dialog.close()),
       ),
       error,
-      ...content,
+      ...content.filter((item) => item != null),
     );
     error.textContent = "";
     dialog.scrollTop = 0;

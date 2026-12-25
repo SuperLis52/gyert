@@ -1,11 +1,11 @@
-import { button, div, el, icon, text } from "./ui.js";
+import { button, div, el, icon, symbol, text } from "./ui.js";
 
 const pgp = await (import.meta.url.startsWith("file:")
   ? import("openpgp")
   : import("./openpgp.mjs"));
 const blank = () => ({ archive: [], folders: [], notes: [] });
 const localHint =
-  "Только в этом браузере. Папки, архив и копии текстов зашифрованы ключом аккаунта. Они не входят в резервную копию ключа и пропадут при очистке данных сайта.";
+  "Только в этом браузере. Папки, закрепления, архив и копии текстов зашифрованы ключом аккаунта. Они не входят в резервную копию ключа и пропадут при очистке данных сайта.";
 const idPattern = /^[a-f0-9-]{36}$/i;
 const validId = (id) => typeof id === "string" && idPattern.test(id);
 const ids = (items) =>
@@ -18,6 +18,7 @@ const validName = (name) =>
 function validate(data) {
   if (
     !ids(data.archive) ||
+    (data.pins !== undefined && !ids(data.pins)) ||
     !Array.isArray(data.folders) ||
     data.folders.length > 20 ||
     !data.folders.every(
@@ -140,7 +141,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
   function sheet(title, ...content) {
     dialog.replaceChildren(
       div("top", text("h2", title, "org-title"), icon("close", close)),
-      ...content,
+      ...content.filter((item) => item != null),
     );
     if (!dialog.open) dialog.showModal();
     dialog.addEventListener(
@@ -168,6 +169,16 @@ export function organizer({ me, dialog, chats, changed, open }) {
     );
   }
   function filter(rows) {
+    const pinned = new Set(data.pins);
+    const visible = group(rows);
+    return pinned.size
+      ? [
+          ...visible.filter((r) => pinned.has(r.id)),
+          ...visible.filter((r) => !pinned.has(r.id)),
+        ]
+      : visible;
+  }
+  function group(rows) {
     const archive = new Set(data.archive);
     if (filterId === "unread")
       return rows.filter((r) => r.unread && !archive.has(r.id));
@@ -260,8 +271,17 @@ export function organizer({ me, dialog, chats, changed, open }) {
       return;
     }
     const archive = data.archive.includes(row.id);
+    const pinned = data.pins?.includes(row.id);
     sheet(
       "@" + row.username,
+      button(
+        pinned ? "Открепить чат" : "Закрепить чат",
+        () =>
+          update((d) => {
+            d.pins = toggle(d.pins ?? [], row.id);
+          }, close),
+        "secondary org-pin",
+      ),
       button(
         archive ? "Вернуть из архива" : "В архив",
         () =>
@@ -272,7 +292,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
       ),
       text(
         "small",
-        "Архив скрывает чат из всех папок на этом устройстве. Уведомления не меняются.",
+        "Закрепления и архив действуют в этом браузере. В архиве чат скрыт из всех папок. Уведомления не меняются.",
       ),
       ...data.folders.map((f) =>
         button(
@@ -502,11 +522,55 @@ export function organizer({ me, dialog, chats, changed, open }) {
     reset: () => choose(""),
     filter,
     bind(line, row) {
+      if (data.pins?.includes(row.id)) {
+        const glyph = symbol("pin");
+        glyph.classList.add("pinned");
+        glyph.setAttribute("aria-label", "Закреплено");
+        glyph.setAttribute("role", "img");
+        line.querySelector(".summary strong").prepend(glyph);
+      }
+      let timer,
+        start,
+        held = false;
+      const cancel = () => {
+        clearTimeout(timer);
+        start = null;
+      };
+      const show = () => {
+        cancel();
+        ready.then(() => {
+          if (!stopped && line.isConnected && !dialog.open) organize(row);
+        });
+      };
+      line.onpointerdown = (e) => {
+        cancel();
+        held = false;
+        if (!e.isPrimary || e.pointerType !== "touch") return;
+        start = [e.clientX, e.clientY];
+        timer = setTimeout(() => {
+          held = true;
+          show();
+        }, 460);
+      };
+      line.onpointermove = (e) => {
+        if (start && Math.hypot(start[0] - e.clientX, start[1] - e.clientY) > 9)
+          cancel();
+      };
+      line.onpointerup = line.onpointerleave = line.onpointercancel = cancel;
+      line.addEventListener(
+        "click",
+        (e) => {
+          if (held && e.detail) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            held = false;
+          }
+        },
+        true,
+      );
       line.oncontextmenu = (e) => {
         e.preventDefault();
-        ready.then(() => {
-          if (!stopped) organize(row);
-        });
+        show();
       };
     },
     saveText: (value) => saved(value),

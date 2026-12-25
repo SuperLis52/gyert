@@ -203,6 +203,11 @@ async function run() {
       clientX,
       clientY: 122,
     });
+    if (type === "pointermove")
+      await firstBubble
+        .locator("span")
+        .first()
+        .dispatchEvent("lostpointercapture", { bubbles: true, pointerId: 51 });
   }
   await expect(right.locator(".reply-prompt")).toContainText("<b>safe</b>");
   await right.locator(".reply-prompt button").click();

@@ -1308,3 +1308,17 @@ dialog:has(.quick-react) .custom-react {
     padding-block: 8px 7px;
   }
 }
+.list .row .pinned {
+  width: 15px;
+  height: 15px;
+  fill: var(--accent);
+  stroke: var(--accent);
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+.list .row {
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}

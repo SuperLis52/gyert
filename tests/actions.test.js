@@ -152,6 +152,7 @@ test("menu selects text and asks before forwarding a separate copy to the chosen
   const node = bubble(message, owner);
   actions.decorate(node, message);
   node.querySelector(".msg-menu").click();
+  assert.ok(!dialog.textContent.includes("null"));
   dialog.querySelector(".msg-select").click();
   actions.bar.querySelector(".msg-forward").click();
   dialog.querySelector(".secondary").click();

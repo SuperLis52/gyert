@@ -381,6 +381,7 @@ function messenger(user, me) {
     stop();
     presence.stop();
     calls.stop();
+    clearTimeout(scrollTimer);
     queue.stop();
     previews.clear();
     for (const timeout of typingChats.values()) clearTimeout(timeout);
@@ -694,14 +695,25 @@ function messenger(user, me) {
     }
     previewing = true;
     try {
-      const shortlist = org
-        .filter(chats)
-        .slice(0, 12)
-        .filter((r) => r.last_seq && !r.blocked);
-      const current = new Map(shortlist.map((r) => [r.id, version(r)]));
+      const current = new Map(
+        chats
+          .filter((r) => !r.blocked && r.last_seq)
+          .map((row) => [row.id, row]),
+      );
       for (const [id, p] of previews)
-        if (current.get(id) !== p.version) previews.delete(id);
-      const todo = shortlist.filter((r) => !previews.has(r.id));
+        if (!current.has(id) || version(current.get(id)) !== p.version)
+          previews.delete(id);
+      // Only fetch the visible area and a few rows of overscan.
+      const height = list.firstElementChild?.offsetHeight || 77;
+      const start = Math.max(0, Math.floor(list.scrollTop / height) - 1);
+      const todo = Array.from(list.children)
+        .slice(
+          start,
+          start + Math.max(12, Math.ceil(list.clientHeight / height) + 3),
+        )
+        .map((n) => current.get(n.dataset.dialog))
+        .filter((r) => r && !previews.has(r.id));
+      while (previews.size > 90) previews.delete(previews.keys().next().value);
       async function worker() {
         while (todo.length && !closed && !hidePreview && !document.hidden) {
           const row = todo.shift(),
@@ -761,6 +773,15 @@ function messenger(user, me) {
       }
     }
   }
+  let scrollTimer;
+  list.addEventListener(
+    "scroll",
+    () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(loadPreviews, 180);
+    },
+    { passive: true },
+  );
   function drawList() {
     const pos = list.scrollTop;
     const term = clean(search).toLocaleLowerCase(t.locale);
@@ -841,6 +862,8 @@ function messenger(user, me) {
     searchId++;
     found.replaceChildren();
     drawList();
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(loadPreviews, 220);
     list.scrollTop = 0;
   };
   searchBox.onsubmit = async (e) => {
@@ -1030,7 +1053,7 @@ function messenger(user, me) {
               },
               "secondary trust-peer",
             )
-          : null,
+          : "",
         button(
           block ? "Разблокировать" : "Заблокировать",
           () => safety(),

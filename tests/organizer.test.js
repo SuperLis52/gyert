@@ -88,6 +88,17 @@ test("local organizer saves text and filters archived chats", async (t) => {
   org.bar.querySelector(".org-manage").click();
   await until(() => dialog.querySelector(".org-chat"));
   dialog.querySelector(".org-chat").click();
+  dialog.querySelector(".org-pin").click();
+  await until(() => !dialog.open);
+  const next = { id: randomUUID(), username: "other", unread: 2 };
+  assert.deepEqual(org.filter([next, ...chats]), [...chats, next]);
+  assert.deepEqual((await localBook(me).read()).pins, [chats[0].id]);
+  org.bar.querySelector(".org-unread").click();
+  assert.deepEqual(org.filter([next, ...chats]), [next]);
+  org.reset();
+  org.bar.querySelector(".org-manage").click();
+  await until(() => dialog.open && dialog.querySelector(".org-chat"));
+  dialog.querySelector(".org-chat").click();
   dialog.querySelector(".org-toggle-archive").click();
   await until(() => !org.filter(chats).length);
   org.bar.querySelector(".org-unread").click();
