@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Frequency · TON Testnet</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/frequency.css" />
+    <script defer src="/tonconnect.js"></script>
+    <script type="module" src="/testnet.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/frequency">← Frequency</a><span>TON Testnet</span>
+    </header>
+    <main>
+      <h2>Выпуск в тестовой сети</h2>
+      <section class="sheet">
+        <p>
+          Для @dev. Нужен отдельный тестовый кошелёк Tonkeeper и тестовые
+          монеты. Основная сеть отключена. Каждая операция отправляет 0,14
+          тестового TON плюс сетевой сбор.
+        </p>
+        <p>
+          При подключении адрес кошелька получит Gyert. Для проверки контракта
+          адрес коллекции передаётся TON Center. Операции в тестовой сети
+          публичны. Не вводите секретную фразу на сайте.
+        </p>
+        <label
+          >Коллекция
+          <select id="group">
+            <option value="developer">Developer</option>
+            <option value="names">Usernames</option>
+            <option value="genesis">Genesis</option>
+          </select></label
+        >
+        <p id="info" role="status">Проверяем доступ…</p>
+        <button id="connect" hidden>Подключить Tonkeeper</button>
+        <a id="wallet" hidden>Открыть Tonkeeper</a>
+        <button id="check" hidden>Проверить сеть</button>
+        <button id="sign" hidden>Подписать в кошельке</button>
+        <button id="disconnect" hidden>Отключить</button>
+        <p>
+          <a id="explorer" rel="noopener noreferrer" target="_blank" hidden
+            >Открыть контракт в TON Testnet ↗</a
+          >
+        </p>
+      </section>
+      <p>
+        Первый запрос создаёт коллекцию. Затем можно по одному выпускать
+        предметы на тот же кошелёк. После каждой подписи проверьте исполнение в
+        обозревателе. Тестовые имена не меняют права на аккаунты Gyert.
+      </p>
+    </main>
+  </body>
+</html>

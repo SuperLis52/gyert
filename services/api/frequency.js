@@ -1,3 +1,4 @@
+import { operator } from "./ton-operator.js";
 import { readFileSync } from "node:fs";
 import { catalog, handles, series, quote } from "../../apps/client/catalog.js";
 import { check, uuid } from "./security.js";
@@ -11,6 +12,7 @@ const warning =
   "Gyert · TON Sandbox. Тестовый выпуск без рыночной стоимости, прав на аккаунты или денежного расчёта.";
 const items = new Map(catalog.map((t) => [t.id, t]));
 export function frequency(app, { pool, limit }, secured, asset) {
+  operator(app, secured, asset, limit);
   app.get("/frequency", asset("frequency.html", "text/html; charset=utf-8"));
   for (const f of ["catalog.js", "frequency.js", "frequency.css"])
     app.get(

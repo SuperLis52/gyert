@@ -172,6 +172,7 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     "Frequency auction membership, ownership, bid increment, extension, expiry and cancellation",
     async () => {
       const path = "frequency/trials";
+      await api("frequency/plan", a.cookie, {}, 403);
       await api(path, "", null, 401);
       const offer = { handle: a.data.username, cents: 5000 };
       await api(path, b.cookie, offer, 400);

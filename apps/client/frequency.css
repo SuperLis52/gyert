@@ -268,3 +268,9 @@ dd {
     transform: none;
   }
 }
+#info {
+  overflow-wrap: anywhere;
+}
+.sheet button {
+  margin: 4px;
+}

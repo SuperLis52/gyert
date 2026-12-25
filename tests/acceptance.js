@@ -172,6 +172,13 @@ async function run() {
     await expect(first.locator("#lots")).toContainText("$52.50");
     await first.locator("#lots button").click();
     await expect(first.locator("#lots strong")).toHaveCount(0);
+    await first.goto(origin + "/frequency/testnet");
+    await expect(first.locator("#info")).toContainText("только аккаунту @dev");
+    await expect(first.locator("#connect")).toBeHidden();
+    assert.equal(
+      await first.evaluate(() => globalThis.TonConnectSDK.CHAIN.TESTNET),
+      "-3",
+    );
     await first.close();
     await second.close();
   }

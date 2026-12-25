@@ -14,6 +14,9 @@
   "dependencies": {
     "@fastify/cookie": "11.1.6",
     "@fastify/websocket": "11.3.8",
+    "@ton/core": "0.63.1",
+    "@ton/crypto": "4.0.2",
+    "@tonconnect/sdk": "5.1.2",
     "argon2": "0.45.3",
     "fastify": "5.12.10",
     "openpgp": "6.3.3",

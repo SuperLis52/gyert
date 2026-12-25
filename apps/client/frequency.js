@@ -165,6 +165,7 @@ async function refresh() {
   try {
     const { username, rows } = await api(path);
     if (ticket !== generation) return;
+    $("#operator").hidden = username !== "dev";
     start.hidden =
       handles.includes(username) ||
       username === "dev" ||
@@ -212,6 +213,7 @@ async function refresh() {
     }
   } catch (e) {
     if (ticket !== generation) return;
+    $("#operator").hidden = true;
     $("#login").hidden = e.status !== 401;
     status.textContent =
       e.status === 401
