@@ -45,3 +45,54 @@ test("TON issuer binds testnet, known collection code and owner without acceptin
   );
   await assert.rejects(plan(raw, "other", fake({})));
 });
+test("Testnet requires the latest NFT contract to match the collection before advancing", async () => {
+  const raw = "0:" + "5".repeat(64),
+    owner = core.Address.parseRaw(raw);
+  const { collection, itemAddress } = createTonState(core);
+  const { address, init } = collection(owner, "names");
+  const nft = itemAddress(address, 0);
+  const b64 = (cell) => cell.toBoc().toString("base64");
+  const data = core.beginCell().storeAddress(owner).storeUint(1, 64);
+  for (const ref of init.data.refs) data.storeRef(ref);
+  const group = {
+    state: "active",
+    code: b64(init.code),
+    data: b64(data.endCell()),
+  };
+  const token = (name, recipient = owner) => ({
+    state: "active",
+    code: b64(init.data.refs[1]),
+    data: b64(
+      core
+        .beginCell()
+        .storeUint(0, 64)
+        .storeAddress(address)
+        .storeAddress(recipient)
+        .storeRef(core.beginCell().storeStringTail(name).endCell())
+        .endCell(),
+    ),
+  });
+  const issue = (result) =>
+    plan(raw, "names", async (url) => {
+      const id = new URL(url).searchParams.get("address");
+      if (id === address.toRawString())
+        return Response.json({ ok: true, result: group });
+      assert.equal(id, nft.toRawString());
+      return Response.json({ ok: true, result });
+    });
+  const ok = await issue(token("names-001.json"));
+  assert.equal(ok.name, "@n");
+  assert.deepEqual(ok.latest, {
+    name: "@e",
+    address: nft.toString({ testOnly: true }),
+    held: true,
+  });
+  assert.equal(ok.count, 1);
+  assert.equal(ok.total, 11);
+  assert.equal(
+    (await issue(token("names-001.json", address))).latest.held,
+    false,
+  );
+  for (const bad of [{ state: "uninit" }, token("names-002.json"), group])
+    await assert.rejects(issue(bad), { statusCode: 409 });
+});

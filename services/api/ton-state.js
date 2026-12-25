@@ -57,6 +57,13 @@ export function createTonState({
       itemHash: item.hash().toString("hex"),
     };
   }
+  function itemAddress(parent, index) {
+    const data = beginCell()
+      .storeUint(index, 64)
+      .storeAddress(parent)
+      .endCell();
+    return contractAddress(0, { code: item, data });
+  }
   function mint(index, recipient) {
     return beginCell()
       .storeUint(1, 32)
@@ -101,5 +108,5 @@ export function createTonState({
     };
   }
 
-  return { collection, mint, transfer, unsignedTestnet, hashes };
+  return { collection, itemAddress, mint, transfer, unsignedTestnet, hashes };
 }

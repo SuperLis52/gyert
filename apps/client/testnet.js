@@ -19,10 +19,12 @@ async function run() {
     },
   });
   connector.setConnectionNetwork(CHAIN.TESTNET);
+  const sent = new Map();
   let generation = 0,
     tx;
   function reset() {
     generation++;
+    $("latest").hidden = $("progress").hidden = true;
     tx = null;
     $("sign").hidden = $("explorer").hidden = true;
   }
@@ -77,11 +79,28 @@ async function run() {
       $("explorer").href =
         "https://testnet.tonviewer.com/" + encodeURIComponent(plan.address);
       $("explorer").hidden = false;
+      $("progress").hidden = false;
+      $("progress").textContent =
+        "Счётчик коллекции · " + plan.count + " из " + plan.total;
+      if (plan.latest) {
+        $("latest").href =
+          "https://testnet.tonviewer.com/" +
+          encodeURIComponent(plan.latest.address);
+        $("latest").hidden = false;
+        $("progress").textContent +=
+          " · " +
+          plan.latest.name +
+          (plan.latest.held ? " в вашем кошельке" : " у другого владельца");
+      }
       if (!plan.tx)
         return show(
           "Все индексы использованы. Проверьте выпуск в обозревателе.",
         );
-      tx = plan.tx;
+      if (sent.get(plan.address) === plan.name)
+        return show(
+          "Состояние ещё не изменилось. Проверьте транзакцию в обозревателе и повторите проверку позже.",
+        );
+      tx = plan;
       show(
         (plan.action === "deploy" ? "Создание коллекции " : "Выпуск ") +
           plan.name +
@@ -89,13 +108,18 @@ async function run() {
           plan.address,
       );
       $("sign").hidden = false;
-    } catch {
+    } catch (e) {
       if (generation === ticket)
-        show("Проверка не удалась. Запрос подписи заблокирован.");
+        show(
+          e.status === 409
+            ? "Не удалось подтвердить коллекцию или последний NFT. Дождитесь исполнения и проверьте сеть ещё раз."
+            : "Проверка не удалась. Запрос подписи заблокирован.",
+        );
     }
   };
   $("sign").onclick = async () => {
-    const payload = tx;
+    const plan = tx;
+    const payload = plan?.tx;
     if (
       !payload ||
       payload.network !== "-3" ||
@@ -108,17 +132,21 @@ async function run() {
     }
     tx = null;
     $("sign").hidden = true;
-    $("group").disabled = $("check").disabled = true;
+    $("disconnect").disabled = $("group").disabled = $("check").disabled = true;
     try {
       show("Проверьте сумму и адрес в кошельке.");
       await connector.sendTransaction(payload);
+      sent.set(plan.address, plan.name);
       show(
         "Кошелёк вернул подписанное сообщение. Проверьте исполнение в обозревателе перед следующим запросом.",
       );
     } catch {
       show("Проверьте историю в кошельке перед повтором.");
     } finally {
-      $("group").disabled = $("check").disabled = false;
+      $("disconnect").disabled =
+        $("group").disabled =
+        $("check").disabled =
+          false;
     }
   };
 }

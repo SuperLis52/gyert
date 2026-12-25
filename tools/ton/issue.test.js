@@ -4,7 +4,13 @@ import { Blockchain } from "@ton/sandbox";
 import { toNano, Address } from "@ton/core";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { collection, mint, transfer, unsignedTestnet } from "./ton.js";
+import {
+  collection,
+  itemAddress,
+  mint,
+  transfer,
+  unsignedTestnet,
+} from "./ton.js";
 import { series, catalog, handles } from "../../apps/client/catalog.js";
 const snapshot = new URL("../../apps/client/ton-proof.json", import.meta.url);
 const file = (addr) => addr.toRawString();
@@ -65,6 +71,7 @@ test("Gyert TON issue, resolve, transfer and reject duplicates", async () => {
       const nft = (
         await get(address, "get_nft_address_by_index", [int(index)])
       ).readAddress();
+      assert.ok(nft.equals(itemAddress(address, index)));
       const read = async () => {
         const info = await get(nft, "get_nft_data");
         assert.equal(info.readNumber(), -1);

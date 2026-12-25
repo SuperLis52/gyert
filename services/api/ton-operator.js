@@ -1,18 +1,13 @@
+import { setTimeout as delay } from "node:timers/promises";
 import * as core from "@ton/core";
 import { createTonState } from "./ton-state.js";
 import { catalog, series } from "../../apps/client/catalog.js";
 import { check } from "./security.js";
-const { collection, unsignedTestnet, hashes } = createTonState(core);
-export async function plan(wallet, group, fetchState = fetch) {
-  check(
-    typeof wallet === "string" &&
-      /^0:[0-9a-f]{64}$/i.test(wallet) &&
-      Object.hasOwn(series, group),
-  );
-  const owner = core.Address.parseRaw(wallet);
-  const { address } = collection(owner, group);
+const { collection, itemAddress, unsignedTestnet, hashes } =
+  createTonState(core);
+async function state(address, fetchState) {
   const raw = address.toRawString();
-  let info;
+
   try {
     const response = await fetchState(
       "https://testnet.toncenter.com/api/v2/getAddressInformation?address=" +
@@ -22,20 +17,60 @@ export async function plan(wallet, group, fetchState = fetch) {
     if (!response.ok) throw Error();
     const packet = await response.json();
     if (!packet.ok || !packet.result) throw Error();
-    info = packet.result;
+    return packet.result;
   } catch {
     check(false, 503);
   }
-  let index;
+}
+function activeData(info, hash) {
+  check(
+    info.state === "active" &&
+      core.Cell.fromBase64(info.code).hash().toString("hex") === hash,
+    409,
+  );
+  return core.Cell.fromBase64(info.data).beginParse();
+}
+export async function plan(wallet, group, fetchState = fetch) {
+  check(
+    typeof wallet === "string" &&
+      /^0:[0-9a-f]{64}$/i.test(wallet) &&
+      Object.hasOwn(series, group),
+  );
+  const owner = core.Address.parseRaw(wallet);
+  const { address, init } = collection(owner, group);
+
+  const info = await state(address, fetchState);
+  const items = catalog.filter((t) => t.group === group);
+  let index,
+    latest = null;
   if (info.state === "active") {
-    const code = core.Cell.fromBase64(info.code);
-    const data = core.Cell.fromBase64(info.data).beginParse();
-    check(
-      code.hash().toString("hex") === hashes.collection &&
-        data.loadAddress().equals(owner),
-      409,
-    );
+    const data = activeData(info, hashes.collection);
+    check(data.loadAddress().equals(owner), 409);
     index = data.loadUint(64);
+    check(index <= items.length, 409);
+    for (const ref of init.data.refs) check(data.loadRef().equals(ref), 409);
+    data.endParse();
+    if (index) {
+      // A collection can advance its counter before its internal mint is delivered.
+      const last = items[index - 1];
+      const nft = itemAddress(address, last.index);
+      if (fetchState === fetch) await delay(1100);
+      const token = activeData(await state(nft, fetchState), hashes.item);
+      check(
+        token.loadUint(64) === last.index &&
+          token.loadAddress().equals(address),
+        409,
+      );
+      const holder = token.loadAddress();
+      const filename = token.loadRef().beginParse().loadStringTail();
+      token.endParse();
+      check(filename === last.id + ".json", 409);
+      latest = {
+        name: last.name,
+        address: nft.toString({ testOnly: true }),
+        held: holder.equals(owner),
+      };
+    }
   } else
     check(
       info.state === "uninitialized" ||
@@ -43,10 +78,13 @@ export async function plan(wallet, group, fetchState = fetch) {
         info.state === "nonexist",
       409,
     );
-  const next = catalog.find((t) => t.group === group && t.index === index);
+  const next = items[index];
   const done = index !== undefined && !next;
   return {
     address: address.toString({ testOnly: true }),
+    latest,
+    count: index ?? 0,
+    total: items.length,
     action: done ? "complete" : next ? "mint" : "deploy",
     name: next?.name ?? series[group],
     tx: done ? null : unsignedTestnet(owner, group, index),

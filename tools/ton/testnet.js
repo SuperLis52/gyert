@@ -1,7 +1,7 @@
 import { TonConnect, CHAIN } from "@tonconnect/sdk";
-import { Address } from "@ton/core";
+import { plan } from "../../services/api/ton-operator.js";
 import qr from "qrcode-terminal";
-import { unsignedTestnet } from "./ton.js";
+import "./ton.js";
 import { catalog, series } from "../../apps/client/catalog.js";
 const [, , group, action] = process.argv;
 const index = action === "deploy" ? undefined : Number(action);
@@ -42,8 +42,15 @@ try {
     qr.generate(link, { small: true });
   });
   if (wallet.account.chain !== "-3") throw Error("Wrong network");
-  const owner = Address.parse(wallet.account.address);
-  const tx = unsignedTestnet(owner, group, index);
+  const result = await plan(wallet.account.address, group);
+  if (
+    !result.tx ||
+    (index === undefined
+      ? result.action !== "deploy"
+      : result.action !== "mint" || index !== result.count)
+  )
+    throw Error("Unexpected collection state");
+  const tx = result.tx;
   console.log("TON Testnet ·", group, action, "· 0.14 тестовых TON плюс газ");
   console.log("Адрес коллекции", tx.messages[0].address);
   if (

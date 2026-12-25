@@ -3,8 +3,14 @@ import { compileFunc } from "@ton-community/func-js";
 import { Cell } from "@ton/core";
 import * as core from "@ton/core";
 import { createTonState } from "../../services/api/ton-state.js";
-export const { collection, mint, transfer, unsignedTestnet, hashes } =
-  createTonState(core);
+export const {
+  collection,
+  itemAddress,
+  mint,
+  transfer,
+  unsignedTestnet,
+  hashes,
+} = createTonState(core);
 async function compile(name) {
   const targets = ["stdlib.fc", "params.fc", "op-codes.fc", name + ".fc"];
   const result = await compileFunc({
