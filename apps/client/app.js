@@ -4,6 +4,7 @@ import { openGifts } from "./gifts.js";
 import { attachPicker, uploadFile, fileCard } from "./media.js";
 import {
   verifiedContact,
+  requireTrust,
   verifyContact,
   identity,
   backup,
@@ -267,6 +268,7 @@ function messenger(user, me) {
     request,
     dialog,
     settings: profile,
+    trustChanged: () => refresh(),
     changed() {
       if (closed) return;
       const mine = people.mine();
@@ -296,8 +298,8 @@ function messenger(user, me) {
       if (sent) refresh();
     },
     async (item) => {
-      const to = await contact(me, item.chat, request);
-      if (to.peer !== item.recipient) throw Error("changed");
+      const to = await contact(me, item.chat, request, item.recipient);
+      await requireTrust(me, to);
       await uploadFile(me, to, item, request);
       return seal(
         me,
@@ -308,6 +310,8 @@ function messenger(user, me) {
         item.attachment,
       );
     },
+    async (item) =>
+      requireTrust(me, await contact(me, item.chat, request, item.recipient)),
   );
   async function request(path, data, opts) {
     if (closed) throw Error();
@@ -725,7 +729,7 @@ function messenger(user, me) {
         text("strong", "@" + row.username),
         text(
           "code",
-          peer?.pub.getFingerprint() ?? "Ключ не подтверждён",
+          shown?.pub.getFingerprint() ?? "Ключ не подтверждён",
           "fingerprint",
         ),
         shown
@@ -737,6 +741,7 @@ function messenger(user, me) {
                 const btn = e.currentTarget;
                 try {
                   await verifyContact(me, shown);
+                  refresh();
                   btn.disabled = true;
                   btn.textContent = "Ключи сверены на этом устройстве ✓";
                 } catch {
@@ -1137,7 +1142,15 @@ function messenger(user, me) {
       problem.textContent = "";
       try {
         peer = await contact(me, id, request, row.peer_id);
-        send.disabled = false;
+        try {
+          await requireTrust(me, peer);
+          send.disabled = false;
+        } catch (e) {
+          send.disabled = true;
+          if (e.message !== "unverified") throw e;
+          problem.textContent =
+            "Нажми на имя в чате и сверь ключи перед отправкой.";
+        }
       } catch (e) {
         if (
           e.status ||
@@ -1226,8 +1239,8 @@ function messenger(user, me) {
         problem.textContent = t.tooLong;
         return;
       }
-      problem.textContent = "";
       if (!peer || send.disabled) return;
+      problem.textContent = "";
       queue.add(id, input.value, replies.get(id), upload, row.peer_id);
       files.clear();
       replies.delete(id);

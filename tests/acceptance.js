@@ -479,6 +479,47 @@ async function run() {
   await again.keyboard.press("Escape");
   if (!(await again.locator(".selfname").isVisible()))
     await again.locator(".panel .icon").click();
+  if (ci) {
+    stage = "strict-send";
+    await left.locator(".panel .icon").click();
+    await left.locator(".selfname").click();
+    await left.locator(".edit-privacy").click();
+    await left.locator(".strict-mode").check();
+    await left.locator(".save-profile").click();
+    await expect(left.locator(".edit-profile")).toBeVisible();
+    await left.keyboard.press("Escape");
+    await left.locator(".row").click();
+    await expect(left.locator(".panel>.error")).toContainText("сверь ключи", {
+      timeout,
+    });
+    await expect(left.locator(".composer button[type=submit]")).toBeDisabled();
+    await left.locator(".person-title").click();
+    await left.locator(".verify-key").click();
+    await left.locator(".trust-peer").click();
+    await expect(left.locator(".composer button[type=submit]")).toBeEnabled({
+      timeout,
+    });
+    await left.keyboard.press("Escape");
+    await left.locator(".panel .icon").click();
+    for (const kind of ["группу", "канал"]) {
+      stage = "public-" + kind;
+      await left.locator(".community").click();
+      await left.getByRole("button", { name: "Создать " + kind }).click();
+      await left.locator(".rooms input").fill("Тест " + random().slice(0, 8));
+      await left.locator(".rooms .primary").click();
+      await left.locator(".rooms textarea").fill("Привет");
+      await left.locator(".rooms .primary").click();
+      await expect(left.locator(".room-post p")).toHaveText("Привет", {
+        timeout,
+      });
+      await left.keyboard.press("Escape");
+    }
+    stage = "collectibles";
+    await left.locator(".gifts-launch").click();
+    await left.getByRole("button", { name: "Получить набор" }).click();
+    await expect(left.locator(".gift-item")).toHaveCount(3, { timeout });
+    await left.keyboard.press("Escape");
+  }
   stage = "09,13";
   await again.locator(".selfname").click();
   await again.locator("dialog .secondary.danger").click();

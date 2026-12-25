@@ -5,6 +5,10 @@ import { testAttachments } from "./attachments.js";
 import "fake-indexeddb/auto";
 import {
   identity,
+  verifyContact,
+  strictMode,
+  setStrictMode,
+  requireTrust,
   seal,
   unseal,
   openMessage,
@@ -199,6 +203,35 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
   await testGifts(fixtures);
   const toBob = { chat: chat.slice(8), peer: b.data.id, pub: bob.pub };
   const toAlice = { chat: chat.slice(8), peer: a.data.id, pub: alice.pub };
+  await t.test(
+    "strict sending depends on both verified fingerprints on this device",
+    async () => {
+      assert.equal(await strictMode(alice), false);
+      await setStrictMode(alice, true);
+      await assert.rejects(requireTrust(alice, toBob), /unverified/);
+      await verifyContact(alice, toBob);
+      await requireTrust(alice, toBob);
+      await assert.rejects(
+        requireTrust(alice, { ...toBob, pub: alice.pub }),
+        /unverified/,
+      );
+      await assert.rejects(
+        requireTrust({ ...alice, pub: bob.pub }, toBob),
+        /unverified/,
+      );
+      await assert.rejects(
+        contact(
+          alice,
+          toBob.chat,
+          async () => ({ peer: randomUUID(), armor: bob.pub.armor() }),
+          bob.id,
+        ),
+        /changed/,
+      );
+      assert.equal(await strictMode(bob), false);
+      await setStrictMode(alice, false);
+    },
+  );
   const message = (body) => ({
     body,
     client_message_id: randomUUID(),

@@ -1,7 +1,13 @@
 import { t, errorText } from "./ru.js";
 import { el, div, text, avatar, button, icon } from "./ui.js";
 import { makePortrait } from "./media.js";
-import { validPortrait, readPortrait, protectPortrait } from "./vault.js";
+import {
+  strictMode,
+  setStrictMode,
+  validPortrait,
+  readPortrait,
+  protectPortrait,
+} from "./vault.js";
 
 // Never match a substring of a telephone number, email or third-party URL.
 export function parseNames(raw) {
@@ -37,6 +43,7 @@ export function createPeople({
   changed,
   openPeer,
   settings,
+  trustChanged,
 }) {
   let self = { ...user },
     book = new Map(),
@@ -306,18 +313,47 @@ export function createPeople({
     }
   };
   function preferences(notify) {
+    const strict = el("input", {
+      type: "checkbox",
+      role: "switch",
+      disabled: true,
+      className: "strict-mode",
+    });
+    if (!notify)
+      strictMode(me)
+        .then((value) => {
+          strict.checked = value;
+          strict.disabled = false;
+        })
+        .catch(() => {
+          warning.textContent = "Не удалось проверить настройки устройства";
+        });
+
     const p = self,
       inputs = [];
     function options(key, label, values) {
-      const select = el(
-        "select",
-        { name: key },
-        ...values.map(([value, caption]) =>
-          el("option", { value, selected: value === p[key] }, caption),
-        ),
+      const rail = div("audience");
+      const field = el(
+        "fieldset",
+        { className: "preference" },
+        text("legend", label),
+        rail,
       );
-      inputs.push(select);
-      return el("label", { className: "people-select" }, label, select);
+      const entry = { name: key, value: p[key] };
+      inputs.push(entry);
+      for (const [value, caption] of values) {
+        const radio = el("input", {
+          type: "radio",
+          name: key,
+          value,
+          checked: value === p[key],
+        });
+        radio.onchange = () => {
+          if (radio.checked) entry.value = value;
+        };
+        rail.append(el("label", {}, radio, text("span", caption)));
+      }
+      return field;
     }
     const device = el("input", {
       type: "checkbox",
@@ -371,6 +407,17 @@ export function createPeople({
           ]),
           options("allow_messages", t.allowedFrom, audience),
           text("small", t.privacyNote),
+          el(
+            "label",
+            { className: "people-switch" },
+            "Отправлять только после сверки ключей",
+            strict,
+          ),
+          text(
+            "small",
+            "На этом устройстве. Для личных сообщений и файлов. Сверка доступна по нажатию на имя в чате. На новом устройстве включи режим заново.",
+          ),
+          warning,
         ];
     view(
       notify ? t.notifications : t.privacy,
@@ -379,6 +426,10 @@ export function createPeople({
       action(
         t.save,
         async (btn) => {
+          if (!notify && !strict.disabled) {
+            await setStrictMode(me, strict.checked);
+            trustChanged();
+          }
           await patch(
             p,
             Object.fromEntries(

@@ -81,6 +81,16 @@ export async function contact(me, chat, request, expected) {
   if (!pinned) await store(key, fingerprint);
   return { pub, peer, chat };
 }
+const strictKey = (me) => "verified-only:" + me.id;
+export const strictMode = async (me) => (await store(strictKey(me))) === true;
+export async function setStrictMode(me, on) {
+  if ((await strictMode(me)) !== on)
+    await store(strictKey(me), on ? true : null);
+}
+export async function requireTrust(me, to) {
+  if ((await strictMode(me)) && !(await verifiedContact(me, to)))
+    throw Error("unverified");
+}
 const trustKey = (me, to) =>
   [
     "verified",

@@ -996,3 +996,93 @@ dialog audio {
     padding: 0;
   }
 }
+.preference {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.preference legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+  font-size: 0.95rem;
+}
+.audience {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 18px;
+  isolation: isolate;
+}
+.audience label {
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  line-height: 1.15;
+  font-size: 0.8rem;
+  color: var(--mute);
+  overflow-wrap: anywhere;
+  padding: 4px;
+}
+.audience input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.audience label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  border-radius: 15px;
+}
+.audience label:has(:checked) {
+  color: var(--accent);
+}
+.audience:before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / 2);
+  background: linear-gradient(
+    155deg,
+    var(--paper),
+    color-mix(in srgb, var(--paper) 90%, var(--accent))
+  );
+  border-radius: 15px;
+  box-shadow:
+    0 3px 8px #2f347020,
+    inset 0 1px 1px #fff5;
+  z-index: -1;
+}
+.audience:has(label:nth-child(3)):before {
+  width: calc((100% - 8px) / 3);
+}
+.audience:has(label:nth-child(2) :checked):before {
+  transform: translateX(100%);
+}
+.audience:has(label:nth-child(3) :checked):before {
+  transform: translateX(200%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .audience:before {
+    transition: transform 0.38s cubic-bezier(0.22, 0.85, 0.23, 1.08);
+  }
+  .audience label {
+    transition: color 0.22s;
+  }
+  .rooms > .top,
+  .gift-grid,
+  .preference,
+  .room-feed,
+  .room-results {
+    animation: glide 0.28s ease-out;
+  }
+}

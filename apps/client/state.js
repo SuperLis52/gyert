@@ -4,7 +4,7 @@ export function merge(old, added) {
   for (const msg of added) unique.set(msg.id, msg);
   return [...unique.values()].sort((a, b) => a.seq - b.seq);
 }
-export function outbox(request, changed, encrypt) {
+export function outbox(request, changed, encrypt, checkRetry) {
   const items = new Map();
   let stopped = false;
   function remove(item) {
@@ -18,6 +18,7 @@ export function outbox(request, changed, encrypt) {
     changed();
     try {
       const { client_message_id } = item;
+      if (item.cipher && checkRetry) await checkRetry(item);
       item.cipher ??= await encrypt(item);
       if (stopped) return;
       await request("dialogs/" + item.chat + "/messages", {
@@ -32,6 +33,11 @@ export function outbox(request, changed, encrypt) {
       if (stopped) return;
       item.busy = false;
       item.status = e.status;
+      if (e.message === "unverified") {
+        item.reason = "Сначала сверь ключи в настройках чата";
+        changed();
+        return;
+      }
       if (e.status === 413 || e.status === 507 || e.status === 409) {
         item.reason =
           e.status === 409
