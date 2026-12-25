@@ -2,7 +2,7 @@ import { organizer } from "./organizer.js";
 import { createPresence } from "./presence.js";
 import { createCalls } from "./calls.js";
 import { chatActions } from "./actions.js";
-import { installPanel, voiceButton } from "./phone.js";
+import { installPanel, circleButton, voiceButton } from "./phone.js";
 import { createPeople } from "./people.js";
 import { rooms } from "./rooms.js";
 import { attachPicker, uploadFile, fileCard } from "./media.js";
@@ -1047,6 +1047,7 @@ function messenger(user, me) {
       files.picker,
       files.attach,
       voiceButton(dialog, files, problem),
+      circleButton(dialog, files),
       input,
       send,
     );

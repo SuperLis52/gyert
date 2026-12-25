@@ -131,3 +131,177 @@ export function voiceButton(dialog, files, problem) {
   );
   return mic;
 }
+
+export function circleButton(dialog, files) {
+  const camera = icon("camera", open, "attach video-note", "Записать кружок");
+  async function open() {
+    const preview = el("video", {
+      className: "note-preview",
+      playsInline: true,
+      muted: true,
+      autoplay: true,
+    });
+    const status = text("strong", "Разрешите камеру и микрофон");
+    const native = el("input", {
+      type: "file",
+      accept: "video/*",
+      hidden: true,
+    });
+    native.setAttribute("capture", "user");
+    const fallback = button(
+      "Открыть камеру телефона",
+      () => native.click(),
+      "secondary",
+    );
+    fallback.hidden = true;
+    let stream,
+      recorder,
+      timer,
+      keep = false,
+      cancelled = false;
+    const chunks = [];
+    function stop() {
+      clearInterval(timer);
+      if (recorder?.state === "recording") recorder.stop();
+      stream?.getTracks().forEach((t) => t.stop());
+      preview.srcObject = null;
+    }
+    function cancel() {
+      cancelled = true;
+      stop();
+      window.removeEventListener("pagehide", cancel);
+    }
+    function choose(file) {
+      if (cancelled || !dialog.open || !status.isConnected) return;
+      dialog.addEventListener(
+        "close",
+        () => {
+          if (camera.isConnected) files.choose(file, "circle");
+        },
+        { once: true },
+      );
+      dialog.close();
+    }
+    native.onchange = () => {
+      if (native.files[0]) choose(native.files[0]);
+    };
+    function fail(message) {
+      keep = false;
+      stop();
+      preview.hidden = true;
+      done.hidden = true;
+      fallback.hidden = false;
+      status.textContent = message;
+    }
+    const done = button(
+      "Посмотреть",
+      () => {
+        keep = true;
+        done.disabled = true;
+        stop();
+      },
+      "primary",
+    );
+    done.disabled = true;
+    dialog.replaceChildren(
+      div(
+        "top",
+        text("h2", "Видеосообщение"),
+        icon("close", () => dialog.close()),
+      ),
+      preview,
+      status,
+      text(
+        "small",
+        "До 45 секунд и 5 МБ. Круг меняет только вид сообщения. Получатель сможет открыть весь кадр.",
+      ),
+      done,
+      native,
+      fallback,
+      button("Отменить", () => dialog.close(), "secondary"),
+    );
+    dialog.showModal();
+    dialog.addEventListener("close", cancel, { once: true });
+    window.addEventListener("pagehide", cancel);
+    try {
+      if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
+        fail("Используйте камеру телефона или прикрепите готовое видео.");
+        return;
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: {
+          facingMode: { ideal: "user" },
+          width: { ideal: 480 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 24 },
+        },
+      });
+      if (cancelled || !status.isConnected || !dialog.open) {
+        stop();
+        return;
+      }
+      preview.srcObject = stream;
+      await preview.play();
+      if (cancelled || !dialog.open || !status.isConnected) {
+        stop();
+        return;
+      }
+      const mimeType = [
+        "video/mp4",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+      ].find((t) => MediaRecorder.isTypeSupported?.(t));
+      recorder = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: 640000,
+        audioBitsPerSecond: 48000,
+      });
+      let bytes = 0;
+      recorder.ondataavailable = ({ data }) => {
+        if (!data.size) return;
+        chunks.push(data);
+        bytes += data.size;
+        if (bytes >= 4500000 && recorder.state === "recording") done.click();
+      };
+      recorder.onerror = () =>
+        fail("Ошибка записи. Попробуйте камеру телефона.");
+      recorder.onstop = () => {
+        stop();
+        if (cancelled) return;
+        if (!keep || !bytes || bytes > 5 * 1024 * 1024) {
+          fail(
+            bytes > 5 * 1024 * 1024
+              ? "Запись больше 5 МБ. Запишите короче."
+              : "Запись прервалась. Попробуйте ещё раз.",
+          );
+          return;
+        }
+        const type = (chunks[0].type || recorder.mimeType).split(";")[0];
+        choose(
+          new File(
+            chunks,
+            "Кружок." + (type === "video/mp4" ? "mp4" : "webm"),
+            { type },
+          ),
+        );
+      };
+      recorder.start(1000);
+      const start = Date.now();
+      status.textContent = "● Запись · 0 с";
+      timer = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - start) / 1000);
+        done.disabled = elapsed < 1;
+        status.textContent = "● Запись · " + elapsed + " с";
+        if (elapsed >= 45) done.click();
+      }, 250);
+    } catch (e) {
+      fail(
+        e.name === "NotAllowedError"
+          ? "Разрешите камеру и микрофон в настройках сайта."
+          : "Камера недоступна. Закройте другие приложения с камерой или запишите видео на телефоне.",
+      );
+    }
+  }
+  return camera;
+}

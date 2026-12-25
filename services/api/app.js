@@ -96,6 +96,11 @@ export async function createApp(pool, env) {
   }
   const page = asset("index.html", "text/html; charset=utf-8");
   app.get("/", page);
+  app.get(
+    "/collection/developer",
+    asset("gallery.html", "text/html; charset=utf-8"),
+  );
+  app.get("/gallery.css", asset("gallery.css", "text/css"));
   app.get("/id/:number", async (r, reply) => {
     check(/^[1-9][0-9]{0,17}$/.test(r.params.number), 404);
     return page(r, reply);

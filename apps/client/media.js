@@ -13,7 +13,9 @@ export function mediaType(data) {
     return "image/webp";
   if (
     prefix.slice(4, 8) === "ftyp" &&
-    /^(isom|avc1|mp4[12]|M4V |qt {2}|iso[2456])/.test(prefix.slice(8))
+    /^(isom|avc1|mp4[12]|M4V |qt {2}|iso[2456]|iso8|iso9|cmfc|cmfv)/.test(
+      prefix.slice(8),
+    )
   )
     return "video/mp4";
   if (prefix.startsWith("\x1aE\xdf\xa3")) return "video/webm";
@@ -162,14 +164,13 @@ export function attachPicker({ input, dialog, problem }) {
     selection.hidden = true;
     selection.replaceChildren();
   }
-  async function choose(file) {
+  async function choose(file, shape = "original") {
     if (!file || dialog.open) return;
     if (!file.size || file.size > fileLimit) {
       problem.textContent = t.fileSize;
       return;
     }
     problem.textContent = "";
-    let shape = "original";
     const preview = div("media-preview");
     const confirm = button(
       t.attachConfirm,
@@ -221,7 +222,7 @@ export function attachPicker({ input, dialog, problem }) {
           { className: "shapes" },
           el("legend", {}, t.shape),
         );
-        const name = text("small", t.shapes.original);
+        const name = text("small", t.shapes[shape]);
         for (const [value, title] of Object.entries(t.shapes)) {
           const radio = el("input", {
             type: "radio",

@@ -173,6 +173,16 @@ export function createPeople({
     return [
       identity(self),
       el(
+        "a",
+        {
+          href: "/collection/developer",
+          target: "_blank",
+          rel: "noopener",
+          className: "gallery-link",
+        },
+        "Коллекция · Разработчик ↗",
+      ),
+      el(
         "details",
         { className: "share-profile" },
         text("summary", "Ссылки на профиль"),

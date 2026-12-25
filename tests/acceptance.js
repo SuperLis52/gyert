@@ -650,6 +650,24 @@ async function run() {
     await p.locator(".composer button[type=submit]").click();
     await q.locator(".file-card").click({ timeout });
     await expect(q.locator("dialog audio")).toBeVisible({ timeout });
+    await q.keyboard.press("Escape");
+    stage = "circle-camera";
+    await p.locator(".video-note").click();
+    await p
+      .getByRole("button", { name: "Посмотреть", exact: true })
+      .click({ timeout });
+    await expect(p.locator("dialog input[value=circle]")).toBeChecked({
+      timeout,
+    });
+    await p.locator("dialog .primary").click();
+    await p.locator(".composer button[type=submit]").click();
+    await q.locator(".file-card").nth(1).click({ timeout });
+    await expect
+      .poll(
+        () => q.locator("dialog .circle video").evaluate((v) => v.videoWidth),
+        { timeout },
+      )
+      .toBeGreaterThan(0);
     await x.close();
     await y.close();
   }
