@@ -69,6 +69,25 @@ const revert = async (promise, reason) =>
   );
 try {
   assert.equal((await provider.getNetwork()).chainId, 31337n);
+  await test("Published gallery agrees with 27 freshly minted ERC-721 metadata records", async () => {
+    const lab = await deploy("GyertLab");
+    const gallery = readFileSync(new URL("../../apps/client/gallery.html", import.meta.url), "utf8");
+    const cards = gallery.split("<figure>").slice(1);
+    assert.equal(cards.length, 27);
+    const poses = { Coding: "Код", Thinking: "Идея", Celebrating: "Релиз" };
+    const seen = new Set();
+    for (let i=0; i<27; i++) {
+      await send(lab.issueDeveloper(a,i%3,Math.floor(i/3)%3,Math.floor(i/9)));
+      const uri = await lab.tokenURI(i+1);
+      const item = JSON.parse(Buffer.from(uri.split(",")[1], "base64").toString());
+      const [pose,bg,pattern] = item.attributes.map(t=>t.value);
+      assert.equal(item.serial,i+1);
+      const label = "#"+String(item.serial).padStart(2,"0")+"</b> · "+poses[pose]+" · "+bg+" / "+pattern;
+      assert.ok(cards[i].includes(label));
+      seen.add(JSON.stringify(item.attributes));
+    }
+    assert.equal(seen.size,27);
+  });
   await test("Developer metadata and serials survive transfer", async () => {
     const lab = await deploy("GyertLab");
     assert.equal(await lab.supportsInterface("0x80ac58cd"), true);
