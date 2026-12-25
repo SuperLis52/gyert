@@ -21,6 +21,13 @@ export function openGifts({ dialog, request, settings }) {
   dialog.replaceChildren(
     header,
     note("Тестовая коллекция Gyert. Обмен бесплатный, без денег и блокчейна."),
+    div(
+      "gift-soon",
+      text("strong", "Скоро"),
+      note(
+        "NFT-подарки, NFT-номера и дополнительные NFT-юзернеймы на блокчейне.",
+      ),
+    ),
     host,
     message,
   );

@@ -575,6 +575,7 @@ async function run() {
     }
     stage = "collectibles";
     await left.locator(".gifts-launch").click();
+    await expect(left.locator(".gift-soon")).toContainText("Скоро");
     await left.getByRole("button", { name: "Получить набор" }).click();
     await expect(left.locator(".gift-item")).toHaveCount(3, { timeout });
     await left.keyboard.press("Escape");
