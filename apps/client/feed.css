@@ -121,8 +121,7 @@
     0 3px 14px #0001;
 }
 .reels .reel-add,
-.reel-nav button,
-.reels .art-add {
+.reel-nav button {
   width: 44px;
   min-width: 44px;
   border-radius: 50%;
@@ -413,6 +412,43 @@ dialog[open]:has(.publish, .reel-form, .reel-confirm) {
 dialog[open]:has(.publish, .reel-form, .reel-confirm) .top {
   background: transparent;
   padding: 0;
+}
+dialog .reel-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 46px;
+  flex: none;
+  border: 1px solid var(--edge);
+  background: var(--group);
+  border-radius: 16px;
+  font-weight: 600;
+  color: var(--accent);
+  overflow: hidden;
+}
+dialog .reel-picker input {
+  cursor: pointer;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+dialog .reel-picker:focus-within {
+  outline: 2px solid currentColor;
+}
+.reel-picker svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+.reel-art .reel-copy {
+  right: 20px;
 }
 dialog .publish-preview {
   width: 100%;

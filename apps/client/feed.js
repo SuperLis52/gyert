@@ -94,6 +94,11 @@ export function createFeed({ root, side, dock, dialog, request }) {
   function finishSheet() {
     cleanup?.();
     cleanup = null;
+    if (
+      !dialog.open &&
+      dialog.querySelector(".publish,.reel-form,.reel-confirm,.share-clip")
+    )
+      dialog.replaceChildren();
     sync();
   }
   function sync() {
@@ -117,10 +122,7 @@ export function createFeed({ root, side, dock, dialog, request }) {
       current.card.classList.add("halted");
     });
   }
-  const observer = new MutationObserver((records) => {
-    if (records.some((e) => e.type === "attributes" || e.target === root))
-      sync();
-  });
+  let observer, resize;
   function release() {
     if (!active) return;
     const { player, card } = active;
@@ -181,10 +183,6 @@ export function createFeed({ root, side, dock, dialog, request }) {
     if (card?.post) start(card);
     if (i >= track.children.length - 3 && more && !loading) page(ticket);
   }
-  const resize = new ResizeObserver(() => {
-    if (active) track.scrollTop = active.card.offsetTop;
-    update();
-  });
   function move(delta) {
     const target =
       delta > 0
@@ -216,6 +214,14 @@ export function createFeed({ root, side, dock, dialog, request }) {
       document.addEventListener("visibilitychange", sync);
       document.addEventListener("keydown", keys);
       dialog.addEventListener("close", finishSheet);
+      observer ??= new MutationObserver((records) => {
+        if (records.some((e) => e.type === "attributes" || e.target === root))
+          sync();
+      });
+      resize ??= new ResizeObserver(() => {
+        if (active) track.scrollTop = active.card.offsetTop;
+        update();
+      });
       observer.observe(root, {
         childList: true,
         attributes: true,
@@ -373,7 +379,6 @@ export function createFeed({ root, side, dock, dialog, request }) {
     const tools = div("reel-tools");
     if (item.studio) {
       card.classList.add("reel-art");
-      tools.append(icon("plus", choose, "art-add", "Добавить своё видео"));
       if (item.studio === 1)
         detail.append(button("Листай вверх ↑", () => move(1), "reel-hint"));
     } else {
@@ -596,6 +601,14 @@ export function createFeed({ root, side, dock, dialog, request }) {
       accept: "video/mp4,video/webm,video/quicktime",
       ariaLabel: "Выбрать видео",
     });
+    const fileLabel = text("span", "Выбрать видео");
+    const picker = el(
+      "label",
+      { className: "reel-picker" },
+      symbol("feed"),
+      fileLabel,
+      file,
+    );
     const preview = el("video", {
       className: "publish-preview",
       controls: true,
@@ -644,7 +657,7 @@ export function createFeed({ root, side, dock, dialog, request }) {
         "small",
         "До 60 секунд и 5 МБ. MP4 или MOV с H.264, WebM с VP8 или VP9.",
       ),
-      file,
+      picker,
       preview,
       caption,
       text(
@@ -668,6 +681,7 @@ export function createFeed({ root, side, dock, dialog, request }) {
       reset();
       status.textContent = "";
       const selected = file.files[0];
+      fileLabel.textContent = selected ? "Заменить видео" : "Выбрать видео";
       if (!selected) return;
       if (!selected.size || selected.size > max) {
         status.textContent = "Выбери непустой ролик до 5 МБ.";
