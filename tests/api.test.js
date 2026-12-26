@@ -553,6 +553,37 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     for (const seq of [120, 1]) await api(chat + "/read", b.cookie, { seq });
     assert.equal((await api("dialogs", b.cookie)).data[0].unread, 0);
   });
+  await t.test(
+    "read privacy is reciprocal per dialog and account without losing unread state",
+    async () => {
+      const cursor = async (who) =>
+        (await api("dialogs", who.cookie)).data.find(
+          (d) => d.id === chat.slice(8),
+        ).peer_read;
+      const field = "hide_reads";
+      await api(chat + "/privacy", c.cookie, { field, hidden: true }, 404);
+      await api("privacy", a.cookie, { field: "other", hidden: true }, 400);
+      await api("privacy", a.cookie, { field, hidden: "true" }, 400);
+      assert.equal(await cursor(a), 120);
+      await api(chat + "/privacy", b.cookie, { field, hidden: true });
+      assert.equal(
+        (await api(chat + "/privacy", b.cookie)).data.hide_reads,
+        true,
+      );
+      assert.equal(
+        (await api(chat + "/privacy", a.cookie)).data.hide_reads,
+        false,
+      );
+      assert.equal(await cursor(a), null);
+      assert.equal(await cursor(b), null);
+      await api("privacy", a.cookie, { field, hidden: true });
+      await api(chat + "/privacy", b.cookie, { field, hidden: false });
+      assert.equal(await cursor(b), null);
+      assert.equal((await api("dialogs", b.cookie)).data[0].unread, 0);
+      await api("privacy", a.cookie, { field, hidden: false });
+      assert.equal(await cursor(a), 120);
+    },
+  );
   await t.test("09 logout, session revocation and login", async () => {
     const closed = once(ws, "close");
     await api("auth/logout", b.cookie, {});

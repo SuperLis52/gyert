@@ -1,6 +1,6 @@
 import { createFeed } from "./feed.js";
 import { organizer } from "./organizer.js";
-import { createPresence } from "./presence.js";
+import { createPresence, privacyControls } from "./presence.js";
 import { createCalls } from "./calls.js";
 import { chatActions } from "./actions.js";
 import { installPanel, circleButton, voiceButton } from "./phone.js";
@@ -955,6 +955,7 @@ function messenger(user, me) {
   async function refresh(event) {
     if (!closed && event?.type === "call") return calls.receive(event);
     if (!closed && event?.type === "reconnect") calls.resume();
+    if (!closed && event?.type === "privacy.updated") presence.invalidate();
     if (event?.type === "typing") {
       if (active?.id === event.dialog_id) active.typing();
       if (
@@ -1136,6 +1137,8 @@ function messenger(user, me) {
         dialog
           .querySelector(".verify-key")
           ?.after(
+            privacyControls(request, row.id),
+            calls.history(row, dialog),
             el(
               "label",
               {},

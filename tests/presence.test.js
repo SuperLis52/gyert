@@ -23,6 +23,7 @@ test("presence is temporary, consensual, mutual and session bound", async (t) =>
     peer = { id: b, session: randomUUID(), expires_at: viewer.expires_at };
   await pool.exec(`
  CREATE TABLE members (user_id uuid,peer_id uuid,dialog_id uuid);
+ CREATE TABLE privacy_exceptions(owner uuid,peer uuid,hide_presence boolean);
  CREATE TABLE contacts(owner uuid,peer uuid);
  CREATE TABLE blocks(actor uuid,peer uuid);
  CREATE TABLE sessions(id uuid,user_id uuid,expires_at timestamptz);
@@ -58,6 +59,19 @@ test("presence is temporary, consensual, mutual and session bound", async (t) =>
   assert.deepEqual(await read(), { status: "online" });
   assert.deepEqual(await read({ ...viewer, session: randomUUID() }), hidden);
   assert.deepEqual(await read(viewer, randomUUID()), hidden);
+  for (const pair of [
+    [a, b],
+    [b, a],
+    [b, b],
+    [a, a],
+  ]) {
+    await pool.query(
+      "INSERT INTO privacy_exceptions VALUES ($1,$2,true)",
+      pair,
+    );
+    assert.deepEqual(await read(), hidden);
+    await pool.query("DELETE FROM privacy_exceptions");
+  }
   await pool.query("INSERT INTO blocks VALUES ($1,$2)", [b, a]);
   assert.deepEqual(await read(), hidden);
   await pool.query("DELETE FROM blocks");

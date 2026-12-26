@@ -22,6 +22,13 @@ async function member(c, id, user, lock = false) {
   check(rows.length, 404);
   return rows[0];
 }
+// A read cursor is always private to its owner unless both parties allow it.
+const sharedReads = `NOT EXISTS (
+  SELECT 1 FROM privacy_exceptions x WHERE x.hide_reads
+  AND x.owner IN (mb.user_id,mb.peer_id) AND x.peer IN (mb.user_id,mb.peer_id)
+) AND NOT EXISTS (SELECT 1 FROM blocks WHERE
+    (actor=mb.user_id AND peer=mb.peer_id) OR (actor=mb.peer_id AND peer=mb.user_id))`;
+
 export function dialogs(app, { pool, events, limit }, secured) {
   app.post("/api/v1/users/lookup", secured, async (r) => {
     limit("lookup" + r.user.id, 30);
@@ -64,7 +71,8 @@ export function dialogs(app, { pool, events, limit }, secured) {
       (
         await pool.query(
           `
- SELECT d.id,u.username,d.updated_at,d.last_seq,u.id AS peer_id,(SELECT count(*)::int FROM visible_messages v WHERE v.dialog_id=d.id AND v.deleted) AS removed,coalesce((SELECT seq FROM read_cursors WHERE dialog_id=d.id AND user_id=u.id),0) AS peer_read, EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id) AS blocked,
+ SELECT d.id,u.username,d.updated_at,d.last_seq,u.id AS peer_id,(SELECT count(*)::int FROM visible_messages v WHERE v.dialog_id=d.id AND v.deleted) AS removed,
+ CASE WHEN ${sharedReads} THEN coalesce((SELECT seq FROM read_cursors WHERE dialog_id=d.id AND user_id=u.id),0) ELSE NULL END AS peer_read, EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id) AS blocked,
  (SELECT count(*)::int FROM visible_messages n WHERE NOT n.deleted AND n.dialog_id=d.id AND n.seq>COALESCE(rc.seq,0) AND n.sender_id<>$1) AS unread
  FROM members mb JOIN dialogs d ON d.id=mb.dialog_id JOIN users u ON u.id=mb.peer_id
 
@@ -74,6 +82,54 @@ export function dialogs(app, { pool, events, limit }, secured) {
         )
       ).rows,
   );
+  for (const path of ["/api/v1/privacy", root + "/:id/privacy"]) {
+    async function target(r) {
+      limit("privacy:" + r.user.id, 40);
+      return r.params.id
+        ? (await member(pool, uuid(r.params.id), r.user.id)).peer
+        : r.user.id;
+    }
+    app.get(path, secured, async (r) => {
+      const peer = await target(r);
+      const { rows } = await pool.query(
+        "SELECT hide_reads,hide_presence FROM privacy_exceptions WHERE owner=$1 AND peer=$2",
+        [r.user.id, peer],
+      );
+      return rows[0] ?? { hide_reads: false, hide_presence: false };
+    });
+    app.post(path, secured, async (r) => {
+      const user = r.user.id,
+        peer = await target(r);
+      const { field, hidden } = r.body ?? {};
+      check(
+        (field === "hide_reads" || field === "hide_presence") &&
+          typeof hidden === "boolean",
+      );
+      const { rows } = await pool.query(
+        `
+       INSERT INTO privacy_exceptions(owner,peer,${field})
+       SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM identities WHERE user_id=$2)
+       ON CONFLICT(owner,peer) DO UPDATE SET ${field}=excluded.${field}
+       RETURNING hide_reads,hide_presence`,
+        [user, peer, hidden],
+      );
+      check(rows.length, 404);
+      const viewers =
+        peer !== user
+          ? [user, peer]
+          : [
+              user,
+              ...(
+                await pool.query(
+                  "SELECT peer_id FROM members WHERE user_id=$1",
+                  [user],
+                )
+              ).rows.map((m) => m.peer_id),
+            ];
+      events.publish(viewers, { type: "privacy.updated" });
+      return rows[0];
+    });
+  }
   app.get(root + "/:id/key", secured, async (r) => {
     const { peer } = await member(pool, uuid(r.params.id), r.user.id);
     return {
@@ -224,12 +280,16 @@ export function dialogs(app, { pool, events, limit }, secured) {
    DO UPDATE SET seq=excluded.seq WHERE read_cursors.seq<excluded.seq RETURNING seq`,
       [user, id, seq],
     );
-    if (rows.length)
-      events.publish([user, peer], {
+    if (rows.length) {
+      const shared = await pool.query(
+        `SELECT 1 FROM members mb WHERE mb.dialog_id=$1 AND mb.user_id=$2 AND ${sharedReads}`,
+        [id, user],
+      );
+      events.publish(shared.rows.length ? [user, peer] : [user], {
         type: "receipt.updated",
         dialog_id: id,
-        seq,
       });
+    }
     return { ok: true };
   });
 }

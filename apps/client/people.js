@@ -1,3 +1,4 @@
+import { privacyControls } from "./presence.js";
 import { parseCards, phoneBook } from "./phonebook.js";
 import { t, errorText } from "./ru.js";
 import { el, div, text, avatar, button, icon, copy } from "./ui.js";
@@ -708,6 +709,7 @@ export function createPeople({
           ]),
           options("allow_messages", t.allowedFrom, audience),
           text("small", t.privacyNote),
+          privacyControls(request),
           el(
             "label",
             { className: "people-switch" },

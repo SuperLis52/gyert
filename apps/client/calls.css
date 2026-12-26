@@ -145,3 +145,26 @@ audio.call-remote {
 .call-sheet .call-actions button:active {
   transform: scale(0.97);
 }
+.recent-call {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.recent-call small {
+  display: block;
+  color: var(--muted);
+}
+.call-again {
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 0.87rem;
+}
+.privacy-options .privacy-state:empty {
+  display: none;
+}
+.privacy-options .privacy-state {
+  color: var(--accent);
+}

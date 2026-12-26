@@ -57,6 +57,8 @@ export function channel(pool) {
          JOIN contacts b ON b.owner=m.peer_id AND b.peer=m.user_id
          JOIN sessions s ON s.user_id=m.peer_id AND s.expires_at>now()
         WHERE m.user_id=$1 AND m.dialog_id=$2
+          AND NOT EXISTS(SELECT 1 FROM privacy_exceptions x
+            WHERE x.hide_presence AND x.owner IN (m.user_id,m.peer_id) AND x.peer IN (m.user_id,m.peer_id))
           AND NOT EXISTS(SELECT 1 FROM blocks WHERE
             (actor=m.user_id AND peer=m.peer_id) OR
             (actor=m.peer_id AND peer=m.user_id))

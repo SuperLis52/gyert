@@ -98,12 +98,91 @@ export function createCalls({ me, root, request, label, face }) {
   let current,
     stopped = false;
   const device = crypto.randomUUID();
+  const recent = [];
+  function history(row, dialog) {
+    const records = recent.filter((entry) => entry.chat === row.id);
+    if (!records.length) return el("span", { hidden: true });
+    const details = el(
+      "details",
+      { className: "account-group recent-calls" },
+      text("summary", "Звонки на этой вкладке · " + records.length),
+    );
+    for (const entry of records) {
+      const date = new Date(entry.at).toLocaleTimeString("ru-RU", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const kind = entry.video ? "Видео" : "Аудио";
+      const again = button(
+        "Перезвонить",
+        () => {
+          dialog.close();
+          outgoing(row, entry.video);
+        },
+        "call-again",
+      );
+      details.append(
+        div(
+          "recent-call",
+          div(
+            "",
+            text("strong", entry.status),
+            text(
+              "small",
+              kind +
+                " · " +
+                date +
+                (entry.duration ? " · " + entry.duration : ""),
+            ),
+          ),
+          again,
+        ),
+      );
+    }
+    details.append(
+      button(
+        "Очистить список",
+        () => {
+          for (let i = recent.length - 1; i >= 0; i--)
+            if (recent[i].chat === row.id) recent.splice(i, 1);
+          details.remove();
+        },
+        "secondary",
+      ),
+    );
+    return details;
+  }
   const send = (c, action, body) =>
     request("dialogs/" + c.chat + "/call", { id: c.id, action, body, device });
   const live = (c) => !stopped && current === c;
   function finish(c, reason, notify = true) {
     if (current !== c) return;
     current = null;
+    if (!stopped && c.displayed && (c.incoming || c.routed) && !c.otherDevice) {
+      const seconds = c.since ? Math.floor((Date.now() - c.since) / 1000) : 0;
+      const duration = c.since
+        ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+        : "";
+      const status = c.since
+        ? c.incoming
+          ? "Входящий"
+          : "Исходящий"
+        : c.accepted
+          ? "Не удалось связаться"
+          : c.incoming
+            ? c.declined
+              ? "Отклонённый"
+              : "Пропущенный"
+            : "Без ответа";
+      recent.unshift({
+        chat: c.chat,
+        at: c.at,
+        video: c.video,
+        status,
+        duration,
+      });
+      if (recent.length > 50) recent.pop();
+    }
     clearTimeout(c.recoverTimer);
     clearTimeout(c.timeout);
     clearInterval(c.ping);
@@ -170,6 +249,8 @@ export function createCalls({ me, root, request, label, face }) {
     }
   }
   function prompt(c) {
+    c.displayed = true;
+    c.at = Date.now();
     const title = c.video ? "Видеозвонок" : "Аудиозвонок";
     const start = button(
       c.incoming ? "Принять" : "Позвонить",
@@ -178,7 +259,10 @@ export function createCalls({ me, root, request, label, face }) {
     );
     const cancel = button(
       c.incoming ? "Отклонить" : "Отмена",
-      () => finish(c),
+      () => {
+        c.declined = true;
+        finish(c);
+      },
       c.incoming ? "secondary call-reject" : "secondary call-end",
     );
     c.box.replaceChildren(
@@ -310,7 +394,7 @@ export function createCalls({ me, root, request, label, face }) {
       return btn;
     };
     c.box.replaceChildren(
-      c.video ? null : face(c.peer, c.name),
+      ...(c.video ? [] : [face(c.peer, c.name)]),
       text("strong", label(c.peer, c.name)),
       c.status,
       c.detail,
@@ -322,7 +406,7 @@ export function createCalls({ me, root, request, label, face }) {
         c.video ? toggle("video", "Камера") : null,
         end,
       ),
-      c.video ? flip : null,
+      ...(c.video ? [flip] : []),
       c.backup,
     );
   }
@@ -361,7 +445,7 @@ export function createCalls({ me, root, request, label, face }) {
     if (!c.bridged) route(c);
     clearTimeout(c.timeout);
     if (!c.clock) {
-      const since = Date.now();
+      const since = (c.since = Date.now());
       c.clock = setInterval(() => {
         if (!c.status.classList.contains("call-connected")) return;
         const sec = Math.floor((Date.now() - since) / 1000);
@@ -631,6 +715,8 @@ export function createCalls({ me, root, request, label, face }) {
         fallback(c);
         return;
       }
+      if (event.action === "taken" && event.device !== device)
+        c.otherDevice = true;
       if (
         event.action === "end" ||
         (event.action === "taken" && event.device !== device)
@@ -667,6 +753,7 @@ export function createCalls({ me, root, request, label, face }) {
     }
   }
   return {
+    history,
     buttons: (row) =>
       div(
         "call-buttons",
@@ -686,6 +773,7 @@ export function createCalls({ me, root, request, label, face }) {
     },
     stop() {
       stopped = true;
+      recent.length = 0;
       leave();
       window.removeEventListener("pagehide", leave);
     },

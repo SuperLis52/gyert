@@ -110,7 +110,11 @@ export function relayMedia(c, { started, heard, failed }) {
     ws.onopen = () => {
       if (!stopped) ws.send(c.id);
     };
-    ws.onerror = ws.onclose = abort;
+    ws.onerror = abort;
+    // The HTTPS end signal can arrive after the peer closes its media socket.
+    ws.onclose = () => {
+      if (!stopped) setTimeout(abort, 1400);
+    };
     let sending = false;
     async function send(kind, data) {
       if (

@@ -895,6 +895,18 @@ async function run() {
     }
     await q.locator(".call-end").click();
     await expect(p.locator(".call-sheet")).toHaveCount(0, { timeout });
+    stage = "recent-calls-privacy";
+    await p.locator(".person-title").click();
+    await p.locator(".recent-calls summary").click();
+    await expect(p.locator(".recent-call")).toHaveCount(3);
+    await p.locator(".hide_reads").check();
+    await expect(p.locator(".privacy-state")).toContainText("Сохранено");
+    await p.keyboard.press("Escape");
+    await p.locator(".person-title").click();
+    await expect(p.locator(".hide_reads")).toBeChecked();
+    await p.locator(".hide_reads").uncheck();
+    await expect(p.locator(".privacy-state")).toContainText("Сохранено");
+    await p.keyboard.press("Escape");
     stage = "message-edits";
     await send(p, "before");
     await p.locator(".msg-menu").click();

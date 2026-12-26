@@ -118,6 +118,11 @@ export function createPresence({ request }) {
   load();
   return {
     label,
+    invalidate() {
+      ++revision;
+      if (view) render(view.node, null);
+      refresh();
+    },
     setting,
     stop() {
       stopped = true;
@@ -125,4 +130,66 @@ export function createPresence({ request }) {
       document.removeEventListener("visibilitychange", refresh);
     },
   };
+}
+
+// Both controls are independent of the session's optional online grant.
+export function privacyControls(request, chat) {
+  const path = chat ? "dialogs/" + chat + "/privacy" : "privacy";
+  const status = text("small", "", "privacy-state");
+  const box = div(
+    "people-menu privacy-options",
+    text(
+      "strong",
+      chat ? "Приватность в этом чате" : "Приватность во всех чатах",
+    ),
+  );
+  const switches = new Map();
+  function busy(value) {
+    for (const input of switches.values()) input.disabled = value;
+  }
+  function display(data) {
+    for (const [key, input] of switches) input.checked = data[key];
+    busy(false);
+  }
+  for (const [field, label] of [
+    ["hide_reads", "Скрыть прочтение"],
+    ["hide_presence", "Скрыть время и статус в сети"],
+  ]) {
+    const input = el("input", {
+      type: "checkbox",
+      role: "switch",
+      className: field,
+      disabled: true,
+    });
+    switches.set(field, input);
+    box.append(el("label", { className: "people-switch" }, label, input));
+    input.onchange = async () => {
+      busy(true);
+      status.textContent = "Сохраняем…";
+      try {
+        display(await request(path, { field, hidden: input.checked }));
+        status.textContent = "Сохранено на всех устройствах";
+      } catch {
+        input.checked = !input.checked;
+        status.textContent =
+          "Не удалось проверить сохранение. Открой настройки заново.";
+      }
+    };
+  }
+  status.setAttribute("role", "status");
+  box.append(
+    text(
+      "small",
+      chat
+        ? "Скрытые сведения недоступны вам обоим. Общее ограничение действует и здесь."
+        : "Скрытие взаимное. Для отдельных людей открой настройки чата. После включения показа собеседник снова увидит, до какого сообщения ты дочитал.",
+    ),
+    status,
+  );
+  request(path)
+    .then(display)
+    .catch(() => {
+      status.textContent = "Настройки недоступны. Открой их заново.";
+    });
+  return box;
 }
