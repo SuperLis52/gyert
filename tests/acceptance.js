@@ -162,7 +162,15 @@ async function run() {
       .locator("dialog input[type=file]")
       .setInputFiles("tests/fixtures/short.webm");
     await l.locator("dialog textarea").fill("Лента <b>проверка</b>");
+    const published = l.waitForResponse(
+      (res) =>
+        res.url() === origin + "/api/v1/feed" &&
+        res.request().method() === "POST",
+      { timeout },
+    );
     await l.locator(".publish").click();
+    assert.equal((await published).status(), 200);
+    await expect(l.locator(".reel-art")).toHaveCount(0, { timeout });
     await expect(l.locator(".reel-caption")).toHaveText(
       "Лента <b>проверка</b>",
       { timeout },
