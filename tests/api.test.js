@@ -1,3 +1,4 @@
+import { testFeed } from "./feed.js";
 import { provisionFounder } from "../services/api/founder.js";
 import argon from "argon2";
 import { testExpiry } from "./expiry.js";
@@ -225,6 +226,10 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
       const { rows } = await pool.query("SELECT password_hash FROM identities");
       assert.match(rows[0].password_hash, /^\$argon2id\$/);
     },
+  );
+  await t.test(
+    "Feed upload, media normalization, saved posts, comments, reports, visibility and quotas",
+    async () => testFeed({ api, pool, a, b, c, app, host }),
   );
   await t.test(
     "Frequency auction membership, ownership, bid increment, extension, expiry and cancellation",

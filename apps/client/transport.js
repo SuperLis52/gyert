@@ -1,7 +1,7 @@
 export async function api(
   path,
   body,
-  { key, method = body ? "POST" : "GET", user } = {},
+  { key, binary = false, method = body ? "POST" : "GET", user } = {},
 ) {
   const headers = { "X-Gyert": "1" };
   if (body) headers["Content-Type"] = "application/json";
@@ -13,10 +13,12 @@ export async function api(
     body: JSON.stringify(body),
     credentials: "same-origin",
     redirect: "error",
-    signal: AbortSignal.timeout(path.includes("/attachments") ? 90000 : 20000),
+    signal: AbortSignal.timeout(
+      path.includes("/attachments") || path.startsWith("feed") ? 90000 : 20000,
+    ),
   });
   if (!res.ok) throw Object.assign(Error(), { status: res.status });
-  return res.json();
+  return binary ? res.blob() : res.json();
 }
 export const delay = (attempt) =>
   Math.min(30000, 1000 * 2 ** Math.min(5, attempt)) *

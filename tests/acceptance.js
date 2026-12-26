@@ -152,6 +152,51 @@ async function run() {
   stage = "01,02";
   await Promise.all([register(left, a, "A"), register(right, b, "B")]);
   if (ci) {
+    stage = "video-feed";
+    const l = left,
+      r = right;
+    await l.locator(".dock-feed").click();
+    await expect(l.locator(".reel-art")).toHaveCount(2, { timeout });
+    await l.locator(".reel-add").click();
+    await l
+      .locator("dialog input[type=file]")
+      .setInputFiles("tests/fixtures/short.webm");
+    await l.locator("dialog textarea").fill("Лента <b>проверка</b>");
+    await l.locator(".publish").click();
+    await expect(l.locator(".reel-caption")).toHaveText(
+      "Лента <b>проверка</b>",
+      { timeout },
+    );
+    await expect(l.locator(".reel-caption b")).toHaveCount(0);
+    await r.locator(".dock-feed").click();
+    await r.waitForFunction(
+      () =>
+        globalThis.document.querySelector(".reel.current video")?.currentTime >
+        0,
+      null,
+      { timeout: 15000 },
+    );
+    await r.locator(".flag-like").click();
+    await expect(r.locator(".flag-like small")).toHaveText("1");
+    await r.locator(".flag-save").click();
+    await expect(r.locator(".flag-save")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await r.locator(".reel-saved").click();
+    await expect(r.locator(".reel-by strong")).toHaveText("@" + a.username);
+    await r.locator(".reel-discuss").click();
+    await r.locator(".reel-form input").fill("Привет");
+    await r.locator(".reel-form button").click();
+    await expect(r.locator(".reel-comment p")).toHaveText("Привет");
+    await r.keyboard.press("Escape");
+    await r.locator(".dock-chats").click();
+    await expect(r.locator(".reels")).toHaveCount(0);
+    await l.locator(".reel-more").click();
+    await l.locator(".reel-confirm").click();
+    await expect(l.locator(".reel-art")).toHaveCount(2, { timeout });
+    await l.locator(".dock-chats").click();
+    await expect(l.locator(".search")).toBeVisible();
     stage = "frequency";
     const first = await ca.newPage(),
       second = await cb.newPage();
@@ -292,7 +337,9 @@ async function run() {
   }
   await left.locator(".panel .icon").click();
   await expect(left.locator("aside")).toBeVisible();
-  await left.locator(".dock-contacts").click();
+  await expect(left.locator(".dock-contacts")).toHaveCount(0);
+  await left.locator(".selfname").click();
+  await left.locator(".edit-contacts").click();
   await expect(left.locator(".contact-search")).toBeVisible();
   await left.keyboard.press("Escape");
   await left.locator(".dock-chats").click();

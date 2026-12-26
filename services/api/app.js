@@ -1,3 +1,4 @@
+import { feed } from "./feed.js";
 import { frequency } from "./frequency.js";
 import { expiry } from "./expiry.js";
 import { calls } from "./calls.js";
@@ -84,6 +85,7 @@ export async function createApp(pool, env) {
   rooms(app, deps, secured);
   profiles(app, deps, secured);
   attachments(app, deps, secured);
+  feed(app, deps, secured);
   events.attach(app, secured);
   events.presence(app, secured, deps);
   expiry(app, deps, secured);
@@ -95,6 +97,12 @@ export async function createApp(pool, env) {
           await readFile(new URL("../../apps/client/" + name, import.meta.url)),
         );
   }
+  for (const n of [1, 2])
+    app.get(
+      "/api/v1/feed/studio/" + n,
+      secured,
+      asset("flow" + n + ".mp4", "video/mp4"),
+    );
   frequency(app, deps, secured, asset, env.GYERT_TEST_MARKET === "1");
   const page = asset("index.html", "text/html; charset=utf-8");
   app.get("/", page);
@@ -129,6 +137,8 @@ export async function createApp(pool, env) {
     });
   for (const file of [
     "app.js",
+    "feed.js",
+    "feed.css",
     "calls.js",
     "organizer.js",
     "organizer.css",

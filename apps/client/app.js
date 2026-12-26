@@ -1,3 +1,4 @@
+import { createFeed } from "./feed.js";
 import { organizer } from "./organizer.js";
 import { createPresence } from "./presence.js";
 import { createCalls } from "./calls.js";
@@ -227,6 +228,10 @@ function messenger(user, me) {
     "chats",
     "Чаты",
     () => {
+      if (feed.showing()) {
+        history.back();
+        return;
+      }
       search.value = "";
       searchId++;
       found.replaceChildren();
@@ -239,7 +244,7 @@ function messenger(user, me) {
   const dock = el(
     "nav",
     { className: "self dock", ariaLabel: "Разделы Gyert" },
-    tab("contacts", "Контакты", () => people.contacts(), "dock-contacts"),
+    tab("feed", "Лента", () => feed.open(), "dock-feed"),
     chatsTab,
     tab("profile", "Профиль", profile, "selfname"),
   );
@@ -272,6 +277,7 @@ function messenger(user, me) {
   const panel = el("section", { className: "panel" });
   const dialog = el("dialog");
   root.replaceChildren(side, panel, dialog);
+  const feed = createFeed({ root, side, dock, dialog, request });
   let active = null,
     chats = [],
     closed = false,
@@ -380,6 +386,7 @@ function messenger(user, me) {
     active = null;
     stop();
     presence.stop();
+    feed.close();
     calls.stop();
     clearTimeout(scrollTimer);
     queue.stop();
@@ -659,6 +666,11 @@ function messenger(user, me) {
     load();
   }
   function back() {
+    if (feed.showing()) {
+      feed.close();
+      refresh();
+      return;
+    }
     active = null;
     root.classList.remove("opened");
     panel.replaceChildren(
@@ -961,7 +973,8 @@ function messenger(user, me) {
       if (closed) return;
       if (initial || rows.some((r) => !chats.some((old) => old.id === r.id)))
         reloadPeople();
-      if (!initial) people.incoming(rows, chats, active?.id);
+      if (!initial)
+        people.incoming(rows, chats, feed.showing() ? undefined : active?.id);
       initial = false;
       for (const r of rows) {
         if (
@@ -977,7 +990,7 @@ function messenger(user, me) {
       loadPreviews();
       err.textContent = "";
       const current = active;
-      if (current)
+      if (current && !feed.showing())
         await current.sync(rows.find((row) => row.id === current.id)?.last_seq);
     } catch (e) {
       err.textContent = errorText(e);
@@ -991,6 +1004,10 @@ function messenger(user, me) {
     }
   }
   function open(row) {
+    if (feed.showing()) {
+      feed.close();
+      history.replaceState(null, "", "/");
+    }
     if (!active) {
       savedScroll = list.scrollTop;
       history.pushState({ chat: true }, "", "/");
@@ -1363,7 +1380,13 @@ function messenger(user, me) {
       down.hidden = true;
     }
     async function read() {
-      if (active !== current || document.hidden || !nearEnd() || !rows.length)
+      if (
+        feed.showing() ||
+        active !== current ||
+        document.hidden ||
+        !nearEnd() ||
+        !rows.length
+      )
         return;
       const seq = rows.at(-1).seq;
       if (reading >= seq) return;
@@ -1738,7 +1761,11 @@ function messenger(user, me) {
     (s) => (network.textContent = t[s] ?? ""),
     () => exit(t.again),
   );
-  if (location.pathname.length > 1) {
+  const clip = location.hash.match(/^#clip\/([a-f0-9-]{36})$/i);
+  if (clip) {
+    history.replaceState(null, "", "/");
+    feed.open(clip[1]);
+  } else if (location.pathname.length > 1) {
     search.value = location.pathname.replace(/^\/(u\/)?/, "");
     searchBox.requestSubmit();
     history.replaceState(null, "", "/");

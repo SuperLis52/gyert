@@ -900,12 +900,12 @@ aside .dock {
   transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.25, 1.12);
   z-index: -1;
 }
-.dock:has(.dock-contacts:active):before,
-.shell:has(dialog[open] .contact-search) .dock:before {
+.dock:has(.dock-feed:active):before,
+.shell.watching .dock:before {
   transform: none;
 }
 .dock:has(.selfname:active):before,
-.shell:has(dialog[open] .settings-heading) .dock:before {
+.shell:has(dialog[open] :is(.settings-heading, .contact-search)) .dock:before {
   transform: translateX(200%);
 }
 .dock .dock-tab {
@@ -939,12 +939,12 @@ aside .dock {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.dock .dock-chats,
-.shell:has(dialog[open] .contact-search) .dock-contacts,
-.shell:has(dialog[open] .settings-heading) .selfname {
+.dock .dock-tab[aria-current],
+.shell:has(dialog[open] :is(.settings-heading, .contact-search)) .selfname {
   color: var(--accent);
 }
-.shell:has(dialog[open] :is(.settings-heading, .contact-search)) .dock-chats {
+.shell:has(dialog[open] :is(.settings-heading, .contact-search))
+  .dock-tab[aria-current] {
   color: var(--sub);
 }
 .dock-name {

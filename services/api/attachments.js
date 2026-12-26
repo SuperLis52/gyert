@@ -141,18 +141,7 @@ async function save(c, dialog, sender, nonce, bytes) {
     !(await c.query(`SELECT 1 FROM messages WHERE ${where}`, ids)).rows.length,
     409,
   );
-  const used = await c.query(
-    `
-    SELECT coalesce(sum(bytes) FILTER (WHERE sender_id=$1),0) AS personal,
-      coalesce(sum(bytes),0) AS total FROM attachments`,
-    [sender],
-  );
-  const { personal, total } = used.rows[0];
-  check(
-    Number(personal) + bytes.length <= USER_BYTES &&
-      Number(total) + bytes.length <= TOTAL_BYTES,
-    413,
-  );
+  await mediaQuota(c, sender, bytes.length);
   return (
     await c.query(
       `
@@ -216,4 +205,23 @@ export function attachments(app, { pool, limit }, secured) {
     check(rows.length, 404);
     return { id: rows[0].id, body: encode(rows[0].ciphertext) };
   });
+}
+
+// Both upload paths hold advisory lock 734854 through the insert.
+export async function mediaQuota(c, owner, additional, feed = false) {
+  const {
+    rows: [usage],
+  } = await c.query(
+    `SELECT
+  coalesce(sum(bytes) FILTER(WHERE sender_id=$1),0) AS personal,
+  coalesce(sum(bytes),0) AS total,coalesce(sum(bytes) FILTER(WHERE is_feed),0) AS videos
+  FROM (SELECT sender_id,bytes,false AS is_feed FROM attachments UNION ALL SELECT author,bytes,true FROM feed_posts) AS usage`,
+    [owner],
+  );
+  check(
+    Number(usage.personal) + additional <= USER_BYTES &&
+      Number(usage.total) + additional <= TOTAL_BYTES &&
+      (!feed || Number(usage.videos) + additional <= 60 * MiB),
+    413,
+  );
 }
