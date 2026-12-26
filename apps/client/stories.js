@@ -38,7 +38,7 @@ export function createStories({ root, user, people, request }) {
   }
   function close() {
     clear();
-    sheet.close();
+    if (sheet.open) sheet.close();
     sheet.remove();
   }
   sheet.oncancel = (e) => {
