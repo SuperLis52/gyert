@@ -1,3 +1,4 @@
+import { stories } from "./stories.js";
 import { avatar } from "./profiles.js";
 import { Worker } from "node:worker_threads";
 import { check, uuid } from "./security.js";
@@ -46,7 +47,7 @@ async function normalize(encoded) {
   return { ...result, media: Buffer.from(result.media) };
 }
 
-export function feed(app, { pool, limit }, secured, asset) {
+export function feed(app, { pool, limit, events }, secured, asset) {
   const root = "/api/v1/feed";
   const pending = new Set();
   const done = async (r) => {
@@ -63,68 +64,71 @@ export function feed(app, { pool, limit }, secured, asset) {
         )
       ).rows,
   );
-  app.post(
-    root,
-    {
-      bodyLimit: Math.ceil((MAX_FILE_BYTES * 4) / 3) + 58000,
-      onRequest: async (r, reply) => {
-        await secured.preHandler(r, reply);
-        limit("publish:" + r.user.id, 8);
-        check(pending.size < 2, 429);
-        pending.add(r);
-      },
-      onResponse: done,
-      onTimeout: done,
-      onRequestAbort: done,
+  const upload = {
+    bodyLimit: Math.ceil((MAX_FILE_BYTES * 4) / 3) + 58000,
+    onRequest: async (r, reply) => {
+      await secured.preHandler(r, reply);
+      limit(
+        (r.url.split("?")[0] === "/api/v1/stories"
+          ? "stories-publish:"
+          : "publish:") + r.user.id,
+        8,
+      );
+      check(pending.size < 2, 429);
+      pending.add(r);
     },
-    async (r) => {
-      const user = r.user.id,
-        nonce = uuid(r.body?.nonce),
-        caption = clean(r.body?.caption),
-        cover = avatar(r.body.cover ?? null),
-        channel = r.body.channel == null ? null : uuid(r.body.channel);
-      check(!cover || cover.length <= 48000, 413);
+    onResponse: done,
+    onTimeout: done,
+    onRequestAbort: done,
+  };
+  stories(app, { pool, events, limit }, secured, upload, normalize, clean);
+  app.post(root, upload, async (r) => {
+    const user = r.user.id,
+      nonce = uuid(r.body?.nonce),
+      caption = clean(r.body?.caption),
+      cover = avatar(r.body.cover ?? null),
+      channel = r.body.channel == null ? null : uuid(r.body.channel);
+    check(!cover || cover.length <= 48000, 413);
+    if (channel)
+      check(
+        (
+          await pool.query(
+            "SELECT FROM rooms WHERE id=$1 AND kind='channel' AND owner_id=$2",
+            [channel, user],
+          )
+        ).rows.length,
+        403,
+      );
+    const { media, mime, duration } = await normalize(r.body.media);
+    return transaction(pool, async (c) => {
       if (channel)
         check(
           (
-            await pool.query(
-              "SELECT FROM rooms WHERE id=$1 AND kind='channel' AND owner_id=$2",
+            await c.query(
+              "SELECT FROM rooms WHERE id=$1 AND kind='channel' AND owner_id=$2 FOR SHARE",
               [channel, user],
             )
           ).rows.length,
           403,
         );
-      const { media, mime, duration } = await normalize(r.body.media);
-      return transaction(pool, async (c) => {
-        if (channel)
-          check(
-            (
-              await c.query(
-                "SELECT FROM rooms WHERE id=$1 AND kind='channel' AND owner_id=$2 FOR SHARE",
-                [channel, user],
-              )
-            ).rows.length,
-            403,
-          );
-        await c.query("SELECT pg_advisory_xact_lock(734854)");
-        const { rows } = await c.query(
-          "SELECT id,channel FROM feed_posts WHERE author=$1 AND nonce=$2",
-          [user, nonce],
-        );
-        if (rows.length) {
-          check(rows[0].channel === channel, 409);
-          return { id: rows[0].id };
-        }
-        await mediaQuota(c, user, media.length, true);
-        return (
-          await c.query(
-            "INSERT INTO feed_posts(author,nonce,caption,media,mime,duration,channel,cover) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
-            [user, nonce, caption, media, mime, duration, channel, cover],
-          )
-        ).rows[0];
-      });
-    },
-  );
+      await c.query("SELECT pg_advisory_xact_lock(734854)");
+      const { rows } = await c.query(
+        "SELECT id,channel FROM feed_posts WHERE author=$1 AND nonce=$2",
+        [user, nonce],
+      );
+      if (rows.length) {
+        check(rows[0].channel === channel, 409);
+        return { id: rows[0].id };
+      }
+      await mediaQuota(c, user, media.length, true);
+      return (
+        await c.query(
+          "INSERT INTO feed_posts(author,nonce,caption,media,mime,duration,channel,cover) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+          [user, nonce, caption, media, mime, duration, channel, cover],
+        )
+      ).rows[0];
+    });
+  });
   app.get(root, secured, async (r) => {
     const {
       before = "9223372036854775807",

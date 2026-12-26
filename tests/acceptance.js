@@ -907,6 +907,39 @@ async function run() {
     await p.locator(".hide_reads").uncheck();
     await expect(p.locator(".privacy-state")).toContainText("Сохранено");
     await p.keyboard.press("Escape");
+    stage = "stories";
+    for (const page of [p, q]) {
+      await page.locator(".person-title").click();
+      await page.locator(".add-contact").click();
+      await expect(page.locator(".remove-contact")).toBeVisible({ timeout });
+      await page.keyboard.press("Escape");
+      await page.locator(".panel .icon").click();
+    }
+    await p.locator(".story-add").click();
+    await p.locator(".story-sheet textarea").fill("Свет в окне 🌙");
+    await p.locator(".story-pick select").selectOption("6");
+    await p
+      .locator(".story-sheet input[type=file]")
+      .setInputFiles("apps/client/gyert-192.png");
+    await expect(p.locator(".story-preview img")).toBeVisible();
+    await p.locator(".story-recipients input").check();
+    await p.locator(".story-submit").click();
+    await q.locator(".story-entry").click({ timeout });
+    await expect(q.locator(".story-moment p")).toHaveText("Свет в окне 🌙");
+    await expect(q.locator(".story-moment img")).toBeVisible();
+    await q.locator(".story-like").click();
+    await expect(q.locator(".story-like")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await q.keyboard.press("Escape");
+    await p.locator(".story-entry").click();
+    await expect(p.locator(".story-sheet")).toContainText("Нравится 1");
+    p.once("dialog", (d) => d.accept());
+    await p.locator(".story-delete").click();
+    await expect(p.locator(".story-entry")).toHaveCount(0);
+    await expect(q.locator(".story-entry")).toHaveCount(0);
+    await Promise.all([find(p, v), find(q, u)]);
     stage = "message-edits";
     await send(p, "before");
     await p.locator(".msg-menu").click();

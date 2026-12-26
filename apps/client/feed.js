@@ -12,7 +12,7 @@ const errorText = (e) =>
     415: "Не удалось обработать видео. Выбери MP4 с H.264 или WebM до минуты.",
     429: "Слишком много запросов. Попробуй чуть позже.",
   })[e.status] || "Не удалось загрузить. Проверь соединение и повтори.";
-const encode = (file) =>
+export const encode = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = reject;

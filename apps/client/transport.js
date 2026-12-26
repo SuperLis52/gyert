@@ -14,7 +14,11 @@ export async function api(
     credentials: "same-origin",
     redirect: "error",
     signal: AbortSignal.timeout(
-      path.includes("/attachments") || path.startsWith("feed") ? 90000 : 20000,
+      path.includes("/attachments") ||
+        path.startsWith("feed") ||
+        path.startsWith("stories")
+        ? 90000
+        : 20000,
     ),
   });
   if (!res.ok) {

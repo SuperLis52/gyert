@@ -207,7 +207,7 @@ export function attachments(app, { pool, limit }, secured) {
   });
 }
 
-// Both upload paths hold advisory lock 734854 through the insert.
+// All upload paths hold advisory lock 734854 through the insert.
 export async function mediaQuota(c, owner, additional, feed = false) {
   const {
     rows: [usage],
@@ -215,7 +215,7 @@ export async function mediaQuota(c, owner, additional, feed = false) {
     `SELECT
   coalesce(sum(bytes) FILTER(WHERE sender_id=$1),0) AS personal,
   coalesce(sum(bytes),0) AS total,coalesce(sum(bytes) FILTER(WHERE is_feed),0) AS videos
-  FROM (SELECT sender_id,bytes,false AS is_feed FROM attachments UNION ALL SELECT author,bytes,true FROM feed_posts) AS usage`,
+  FROM (SELECT sender_id,bytes,false AS is_feed FROM attachments UNION ALL SELECT author,bytes,true FROM feed_posts UNION ALL SELECT author,bytes,true FROM stories) AS usage`,
     [owner],
   );
   check(

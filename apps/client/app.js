@@ -1,3 +1,4 @@
+import { createStories } from "./stories.js";
 import { createFeed } from "./feed.js";
 import { organizer } from "./organizer.js";
 import { createPresence, privacyControls } from "./presence.js";
@@ -348,6 +349,7 @@ function messenger(user, me) {
         );
       drawList();
       active?.updateTitle();
+      stories.draw();
     },
     async openPeer(p) {
       const row = await request("dialogs", { peer_id: p.id });
@@ -357,6 +359,8 @@ function messenger(user, me) {
       }
     },
   });
+  const stories = createStories({ root, user, people, request });
+  side.insertBefore(stories.bar, org.bar);
   const reloadPeople = () =>
     people.load().catch((e) => {
       if (!closed) err.textContent = errorText(e);
@@ -401,6 +405,7 @@ function messenger(user, me) {
     presence.stop();
     feed.close();
     calls.stop();
+    stories.stop();
     clearTimeout(scrollTimer);
     queue.stop();
     previews.clear();
@@ -953,6 +958,9 @@ function messenger(user, me) {
     }
   };
   async function refresh(event) {
+    if (!closed && event?.type === "stories.updated") return stories.refresh();
+    if (!closed && ["reconnect", "profile.updated"].includes(event?.type))
+      stories.refresh();
     if (!closed && event?.type === "call") return calls.receive(event);
     if (!closed && event?.type === "reconnect") calls.resume();
     if (!closed && event?.type === "privacy.updated") presence.invalidate();

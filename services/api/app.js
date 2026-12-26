@@ -135,6 +135,8 @@ export async function createApp(pool, env) {
   for (const file of [
     "app.js",
     "feed.js",
+    "stories.js",
+    "stories.css",
     "feed.css",
     "calls.js",
     "bridge.js",

@@ -1,3 +1,4 @@
+import { testStories } from "./stories.js";
 import { testFeed } from "./feed.js";
 import { provisionFounder } from "../services/api/founder.js";
 import argon from "argon2";
@@ -372,6 +373,7 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     password,
     socket,
   };
+  await testStories(fixtures);
   await testProfiles(fixtures);
   await testCalls(fixtures);
   await testAttachments(fixtures);
