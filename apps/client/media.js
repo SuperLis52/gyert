@@ -1,3 +1,4 @@
+import { normalizePortrait } from "./portrait.js";
 import { el, div, button, text, icon } from "./ui.js";
 import { fileLimit, safeName, encryptFile, decryptFile } from "./vault.js";
 import { t } from "./ru.js";
@@ -37,17 +38,35 @@ export const sizeLabel = (n) =>
       " МБ"
     : Math.ceil(n / 1024) + " КБ";
 
+async function decodePortrait(file) {
+  // Some browsers can decode a photo through <img> but not ImageBitmap.
+  if (typeof createImageBitmap === "function") {
+    try {
+      return await createImageBitmap(file);
+    } catch {
+      /* Try the native image decoder. */
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const image = el("img", { src: url });
+  try {
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 export async function makePortrait(file, small = false) {
-  if (
-    !file.size ||
-    file.size > 12 * 1024 * 1024 ||
-    !(await kindOf(file)).startsWith("image/")
-  )
-    throw Error();
-  const image = await createImageBitmap(file);
+  if (!file.size || file.size > 12 * 1024 * 1024) throw Error("size");
+  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const heic = /^ftyp(?:heic|heix|hevc|hevx|mif1|msf1)/.test(
+    String.fromCharCode(...head.slice(4)),
+  );
+  if (!heic && !mediaType(head).startsWith("image/")) throw Error("format");
+  const image = await decodePortrait(file);
   try {
     const side = Math.min(image.width, image.height);
-    if (!side || image.width * image.height > 40000000) throw Error();
+    if (!side || image.width * image.height > 50000000) throw Error();
     const canvas = el("canvas");
     const diameter = small ? 96 : 320;
     canvas.width = canvas.height = diameter;
@@ -67,11 +86,11 @@ export async function makePortrait(file, small = false) {
     );
     for (const quality of [0.84, 0.65, 0.46, 0.3]) {
       const jpeg = canvas.toDataURL("image/jpeg", quality);
-      if (jpeg.length <= (small ? 7400 : 86500)) return jpeg;
+      if (jpeg.length <= (small ? 7400 : 86500)) return normalizePortrait(jpeg);
     }
     throw Error();
   } finally {
-    image.close();
+    image.close?.();
   }
 }
 export async function uploadFile(me, to, item, request) {

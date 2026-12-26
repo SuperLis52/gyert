@@ -571,7 +571,13 @@ async function run() {
   };
   await left.locator(".edit-profile").click();
   await left.locator("input[name=nickname]").fill("Север");
-  await left.locator("textarea[name=bio]").fill("Синхронизация");
+  const bioBox = left.locator("textarea[name=bio]");
+  await bioBox.fill("Я".repeat(161));
+  await left.locator(".save-profile").click();
+  await expect(left.locator(".people-error")).toContainText("160");
+  await expect(bioBox).toHaveValue("Я".repeat(161));
+  const about = "Синхронизация\n\nВторая строка 💬";
+  await bioBox.fill(about);
   await left.locator("input[name=public_nickname]").check();
   await left.locator(".photo-input").setInputFiles(picture);
   await expect(left.locator(".portrait-preview img")).toBeVisible();
@@ -580,6 +586,7 @@ async function run() {
     timeout,
   });
   await expect(left.locator(".profile-heading img")).toBeVisible();
+  await expect(left.locator(".profile-heading p")).toHaveText(about);
   await left.keyboard.press("Escape");
   await left.locator(".row").click();
   await left.locator(".person-title").click();

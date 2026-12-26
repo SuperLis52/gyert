@@ -57,6 +57,50 @@ export async function testProfiles({
   };
   const hidden = { nickname: "", bio: "", avatar: null };
   await t.test(
+    "JPEG metadata is removed and rejected edits identify the offending profile field",
+    async () => {
+      const savePatch = async (patch, status = 200) =>
+        (await api("profile", c.cookie, patch, status)).data;
+      // The same JPEG crop with an ImageIO-style APP1 block before JFIF.
+      const bytes = Buffer.from(photo.split(",")[1], "base64");
+      const exif = Buffer.from(
+        "Exif\0\0MM\x00*\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00",
+        "binary",
+      );
+      const tagged =
+        "data:image/jpeg;base64," +
+        Buffer.concat([
+          bytes.subarray(0, 2),
+          Buffer.from([255, 225, 0, exif.length + 2]),
+          exif,
+          bytes.subarray(2),
+        ]).toString("base64");
+      const profilePatch = {
+        avatar: tagged,
+        nickname: "Test User",
+        bio: "First line\r\n\r\n" + "💡".repeat(145),
+      };
+      const saved = await savePatch(profilePatch);
+      assert.equal(saved.avatar, photo);
+      assert.equal(saved.bio, "First line\n\n" + "💡".repeat(145));
+      for (const field of ["nickname", "bio", "avatar"]) {
+        const issue = await savePatch(
+          {
+            ...profilePatch,
+            [field]:
+              field === "avatar"
+                ? "data:image/jpeg;base64,xxxx"
+                : "z".repeat(161),
+          },
+          400,
+        );
+        assert.deepEqual(issue, { error: 400, field });
+      }
+      assert.equal((await list(c, "profile")).bio, saved.bio);
+      await savePatch(defaults);
+    },
+  );
+  await t.test(
     "profile settings are authenticated, validated and survive partial updates",
     async () => {
       for (const route of [

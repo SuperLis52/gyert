@@ -70,7 +70,10 @@ export async function createApp(pool, env) {
       err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
     if (status === 500)
       console.error("request failed", r.routeOptions.url, err.name);
-    reply.code(status).send({ error: status });
+    const body = { error: status };
+    if (r.routeOptions.url === "/api/v1/profile" && err.profileField)
+      body.field = err.profileField;
+    reply.code(status).send(body);
   });
   app.setNotFoundHandler((_, reply) => reply.code(404).send({ error: 404 }));
   app.get("/healthz", async () => ({ ok: true }));
@@ -149,6 +152,7 @@ export async function createApp(pool, env) {
     "people.css",
     "rooms.css",
     "media.js",
+    "portrait.js",
     "legal.js",
     "vault.js",
     "state.js",

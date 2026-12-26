@@ -369,13 +369,13 @@ export function createPeople({
       type: "file",
       className: "photo-input",
       hidden: true,
-      accept: "image/jpeg,image/png,image/webp",
+      accept:
+        "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif",
     });
     const choose = button(t.choosePhoto, () => picker.click(), "secondary");
     const nickname = el("input", {
       name: "nickname",
       value: p.nickname || "",
-      maxLength: 48,
       placeholder: "Как тебя называть?",
     });
     const alias = el("input", {
@@ -390,10 +390,86 @@ export function createPeople({
     );
     const bio = el("textarea", {
       name: "bio",
-      rows: 3,
-      maxLength: 160,
+      rows: 5,
+      className: "profile-bio",
       value: p.bio || "",
     });
+    const count = text("small", "", "bio-count");
+    const length = (value) => [...value.normalize("NFC").trim()].length;
+    const updateCount = () => {
+      const n = length(bio.value);
+      count.textContent =
+        n > 160 ? "Сократи описание на " + (n - 160) + " симв." : n + " / 160";
+      bio.setAttribute("aria-invalid", String(n > 160));
+    };
+    bio.oninput = updateCount;
+    updateCount();
+    function showIssue(message, input) {
+      problem.textContent = message;
+      if (input) input.focus({ preventScroll: true });
+      problem.scrollIntoView({ block: "nearest" });
+    }
+    async function saveAccount(btn, withPhoto) {
+      const about = bio.value.replace(/\r\n?/g, "\n").replaceAll("\t", " ");
+      if (length(nickname.value) > 48)
+        return showIssue("Сократи ник до 48 символов.", nickname);
+      if (length(about) > 160)
+        return showIssue("В описании можно оставить до 160 символов.", bio);
+      if (/[\p{Cc}\p{Bidi_Control}]/u.test(nickname.value))
+        return showIssue("Убери управляющие символы из ника.", nickname);
+      if (/[\p{Cc}\p{Bidi_Control}]/u.test(about.replaceAll("\n", "")))
+        return showIssue(
+          "В описании есть скрытый управляющий символ. Вставь текст без форматирования.",
+          bio,
+        );
+      save.disabled =
+        textOnly.disabled =
+        choose.disabled =
+        remove.disabled =
+          true;
+      try {
+        await patch(p, {
+          ...(withPhoto ? { avatar: photo } : {}),
+          nickname: nickname.value,
+          public_nickname: shareName.input.checked,
+          bio: about,
+        });
+        if (btn.isConnected && dialog.open) back();
+      } catch (e) {
+        if (!btn.isConnected || !dialog.open) return;
+        if (e.field === "avatar" || (e.status === 413 && withPhoto)) {
+          textOnly.hidden = false;
+          showIssue(
+            "Не удалось сохранить фото. Выбери другое или сохрани текст без замены фото.",
+          );
+        } else if (e.field === "bio")
+          showIssue(
+            "Проверь описание. Допустимо до 160 символов и обычные переносы строк.",
+            bio,
+          );
+        else if (e.field === "nickname")
+          showIssue(
+            "Проверь ник. Допустимо до 48 символов без переноса строки.",
+            nickname,
+          );
+        else if (e.status === 400) {
+          textOnly.hidden = photo === original;
+          showIssue("Изменения профиля не приняты. Текст остался в редакторе.");
+        } else throw e;
+      } finally {
+        save.disabled =
+          textOnly.disabled =
+          choose.disabled =
+          remove.disabled =
+            false;
+      }
+    }
+    const textOnly = action(
+      "Сохранить без замены фото",
+      (btn) => saveAccount(btn, false),
+      "secondary save-text-only",
+    );
+    textOnly.hidden = true;
     const remove = button(
       peer ? t.removePrivate : t.removePhoto,
       () => {
@@ -404,6 +480,8 @@ export function createPeople({
     );
     remove.hidden = !original;
     function preview() {
+      textOnly.hidden = true;
+      problem.textContent = "";
       picture.replaceChildren(
         face({
           ...p,
@@ -426,13 +504,7 @@ export function createPeople({
               : null;
           await request("contacts", { peer_id: p.id, private_avatar });
           await load();
-        } else
-          await patch(p, {
-            avatar: photo,
-            nickname: nickname.value,
-            public_nickname: shareName.input.checked,
-            bio: bio.value,
-          });
+        } else return saveAccount(btn, true);
         if (btn.isConnected && dialog.open) back();
       },
       "primary save-profile",
@@ -475,7 +547,12 @@ export function createPeople({
               ),
             ),
             shareName.node,
-            el("label", {}, t.bio, bio),
+            el(
+              "label",
+              { className: "bio-editor" },
+              div("bio-heading", text("span", t.bio), count),
+              bio,
+            ),
             p.username === "dev"
               ? button(
                   "Идея для описания",
@@ -486,6 +563,7 @@ export function createPeople({
                     ) {
                       bio.value =
                         "Создаю Gyert. Люблю, когда расстояние между людьми — одно касание.";
+                      updateCount();
                       bio.focus();
                     }
                   },
@@ -494,6 +572,7 @@ export function createPeople({
               : null,
           ]),
       save,
+      peer ? null : textOnly,
     );
     picker.onchange = async () => {
       const file = picker.files[0];
@@ -505,7 +584,11 @@ export function createPeople({
         photo = await makePortrait(file);
         preview();
       } catch {
-        problem.textContent = t.pictureError;
+        showIssue(
+          file.size > 12 * 1024 * 1024
+            ? "Фото больше 12 МБ. Выбери файл поменьше."
+            : t.pictureError,
+        );
       } finally {
         save.disabled = choose.disabled = remove.disabled = false;
       }

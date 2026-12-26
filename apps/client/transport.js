@@ -17,7 +17,14 @@ export async function api(
       path.includes("/attachments") || path.startsWith("feed") ? 90000 : 20000,
     ),
   });
-  if (!res.ok) throw Object.assign(Error(), { status: res.status });
+  if (!res.ok) {
+    const error = Object.assign(Error(), { status: res.status });
+    if (path === "profile" && (res.status === 400 || res.status === 413)) {
+      const issue = await res.json().catch(() => null);
+      error.field = issue?.field;
+    }
+    throw error;
+  }
   return binary ? res.blob() : res.json();
 }
 export const delay = (attempt) =>

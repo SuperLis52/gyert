@@ -323,3 +323,25 @@ img.avatar {
   padding: 0 6px;
   background: transparent;
 }
+.bio-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bio-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.bio-editor:has([aria-invalid="true"]) .bio-count {
+  color: var(--danger, #ea5066);
+}
+dialog .profile-bio {
+  line-height: 1.35;
+  min-height: min(8.5rem, 27dvh);
+  resize: vertical;
+}
+dialog .save-text-only {
+  flex: none;
+}

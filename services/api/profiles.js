@@ -1,3 +1,4 @@
+import { normalizePortrait } from "../../apps/client/portrait.js";
 import argon from "argon2";
 import { readKey, readMessage } from "openpgp";
 import { check, lookupName, username, uuid } from "./security.js";
@@ -13,7 +14,7 @@ const fields = [
   "public_nickname",
 ];
 const changed = { type: "profile.updated" };
-const jpeg = "data:image/jpeg;base64,";
+
 const profileOptions = {
   visibility: ["everyone", "contacts", "nobody"],
   allow_messages: ["everyone", "contacts"],
@@ -29,7 +30,11 @@ function payload(body, allowed) {
 
 function cleanText(value, max, multiline = false) {
   check(typeof value === "string" && value.isWellFormed());
-  const text = value.normalize("NFC").trim();
+  const text = (
+    multiline ? value.replace(/\r\n?/g, "\n").replaceAll("\t", " ") : value
+  )
+    .normalize("NFC")
+    .trim();
   check(
     [...text].length <= max &&
       !/[\p{Cc}\p{Bidi_Control}]/u.test(
@@ -39,43 +44,25 @@ function cleanText(value, max, multiline = false) {
   return text;
 }
 
-// The client renders the crop into a fresh JPEG. Accept only bounded frames,
-// never an arbitrary data URL, a filename, an external URL or SVG.
 export function avatar(value) {
-  if (value === null) return null;
-  check(typeof value === "string" && value.startsWith(jpeg));
-  const encoded = value.slice(jpeg.length);
-  const bytes = Buffer.from(encoded, "base64");
-  check(bytes.length <= 65536, 413);
-  check(
-    bytes.length >= 16 &&
-      bytes.toString("base64") === encoded &&
-      bytes.readUInt16BE() === 0xffd8 &&
-      bytes.readUInt16BE(bytes.length - 2) === 0xffd9,
-  );
-  let frame = false;
-  for (let at = 2; at + 4 < bytes.length - 2;) {
-    check(bytes[at] === 255);
-    const marker = bytes[at + 1];
-    const length = bytes.readUInt16BE(at + 2);
-    check(length >= 2 && at + length + 2 < bytes.length - 2);
-    if (marker === 0xda) {
-      check(frame && length >= 8);
-      return value;
+  return value === null ? null : normalizePortrait(value);
+}
+
+function validatePatch(patch) {
+  for (const key of Object.keys(patch)) {
+    try {
+      if (key === "nickname") patch[key] = cleanText(patch[key], 48);
+      else if (key === "bio") patch[key] = cleanText(patch[key], 160, true);
+      else if (key === "avatar") patch[key] = avatar(patch[key]);
+      else if (key === "public_nickname")
+        check(typeof patch[key] === "boolean");
+      else check(profileOptions[key].includes(patch[key]));
+    } catch (error) {
+      if (error.statusCode === 400 || error.statusCode === 413)
+        error.profileField = key;
+      throw error;
     }
-    if (marker === 0xc0 || marker === 0xc2) {
-      check(!frame && length >= 11 && bytes[at + 4] === 8);
-      const h = bytes.readUInt16BE(at + 5),
-        w = bytes.readUInt16BE(at + 7);
-      check(h > 0 && h <= 1024 && w > 0 && w <= 1024);
-      frame = true;
-    } else {
-      // Quantization, Huffman, restart interval, JFIF and ICC. No EXIF or comments.
-      check([0xdb, 0xc4, 0xdd, 0xe0, 0xe2, 0xee].includes(marker));
-    }
-    at += 2 + length;
   }
-  check(false);
 }
 
 async function privateEnvelope(pool, owner, value) {
@@ -283,15 +270,7 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     const owner = r.user.id;
     limit("profile:" + owner, 24);
     const patch = payload(r.body, fields);
-    if (Object.hasOwn(patch, "public_nickname"))
-      check(typeof patch.public_nickname === "boolean");
-    if (Object.hasOwn(patch, "nickname"))
-      patch.nickname = cleanText(patch.nickname, 48);
-    if (Object.hasOwn(patch, "bio"))
-      patch.bio = cleanText(patch.bio, 160, true);
-    if (Object.hasOwn(patch, "avatar")) patch.avatar = avatar(patch.avatar);
-    for (const [key, allowed] of Object.entries(profileOptions))
-      if (Object.hasOwn(patch, key)) check(allowed.includes(patch[key]));
+    validatePatch(patch);
     const { mine, visibility } = await locked(pool, owner, async (c) => {
       const previous = await own(c, owner);
       const value = { ...previous, ...patch };
