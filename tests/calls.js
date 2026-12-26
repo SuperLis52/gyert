@@ -1,3 +1,4 @@
+import { mediaCodec, newMediaKey } from "../apps/client/bridge.js";
 import { relayFor } from "../services/api/calls.js";
 import { createHmac } from "node:crypto";
 import { randomUUID } from "node:crypto";
@@ -5,6 +6,28 @@ import { packCall, unpackCall } from "../apps/client/calls.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
+  await t.test(
+    "OpenPGP media rejects tampering, replay, reflection and a different answer",
+    async () => {
+      const a = newMediaKey(),
+        b = newMediaKey();
+      const out = await mediaCodec(a, b),
+        input = await mediaCodec(b, a);
+      const voice = new Uint8Array(1280).fill(41);
+      const data = await out.seal(0, voice);
+      const corrupt = data.slice();
+      corrupt[60] ^= 1;
+      await assert.rejects(input.open(corrupt));
+      await assert.rejects(out.open(data));
+      await assert.rejects((await mediaCodec(newMediaKey(), a)).open(data));
+      assert.deepEqual((await input.open(data)).bytes, voice);
+      await assert.rejects(input.open(data));
+      assert.equal(
+        (await out.open(await input.seal(1, new Uint8Array(12500)))).kind,
+        1,
+      );
+    },
+  );
   await t.test(
     "Managed TURN forwards only short-lived TLS endpoints",
     async () => {
@@ -24,6 +47,16 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
           iceServers: [
             { urls: ["stun:example.org"] },
             {
+              urls: "turn:turn.cloudflare.com:3478",
+              username: "stale",
+              credential: "stale",
+            },
+            {
+              urls: "turns:turn.cloudflare.com:5349",
+              username: "short",
+              credential: "temporary",
+            },
+            {
               urls: [tls, "turns:other.example:443"],
               username: "short",
               credential: "temporary",
@@ -32,7 +65,7 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
         });
       })();
       assert.deepEqual(grant, {
-        urls: [tls],
+        urls: ["turns:turn.cloudflare.com:5349", tls],
         username: "short",
         credential: "temporary",
       });
@@ -153,7 +186,40 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
       await recover(c, 404);
       assert.deepEqual(await recover(a), {});
       await send(a, "answer", 409);
+      const media = (cookie, from) =>
+        socket(cookie, from, "/api/v1/calls/media");
+      await assert.rejects(media(a.cookie));
       await send(b, "answer");
+      await assert.rejects(media(c.cookie));
+      await assert.rejects(media(b.cookie, "https://other.invalid"));
+      const left = await media(a.cookie),
+        right = await media(b.cookie);
+      const frame = (ws) =>
+        once(ws, "message", { signal: AbortSignal.timeout(3000) }).then(
+          ([data]) => data,
+        );
+      const both = Promise.all([frame(left), frame(right)]);
+      left.send(id);
+      right.send(id);
+      assert.deepEqual(
+        (await both).map((v) => v.toString()),
+        ["ready", "ready"],
+      );
+      const payload = Buffer.alloc(4096, 34);
+      const deliveredFrame = frame(right);
+      left.send(payload);
+      assert.deepEqual(await deliveredFrame, payload);
+      const duplicate = await media(a.cookie);
+      const closed = once(duplicate, "close", {
+        signal: AbortSignal.timeout(3000),
+      });
+      duplicate.send(id);
+      assert.equal((await closed)[0], 1008);
+      const ended = Promise.all(
+        [left, right].map((ws) =>
+          once(ws, "close", { signal: AbortSignal.timeout(5000) }),
+        ),
+      );
       assert.deepEqual(await pending(b), {});
       const recovered = await recover(a);
       assert.equal(recovered.answer.body, answer);
@@ -168,6 +234,7 @@ export async function testCalls({ t, api, chat, a, b, c, alice, bob, socket }) {
       assert.deepEqual(await recover(a), {});
       await send(b, "end", 404, { id: randomUUID() });
       await send(a, "end");
+      await ended;
       await send(b, "ping", 404);
     },
   );

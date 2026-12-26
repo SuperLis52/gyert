@@ -1,3 +1,4 @@
+import { mediaRelay } from "./media-relay.js";
 import { createHmac, randomUUID } from "node:crypto";
 import { check, uuid } from "./security.js";
 import { validateCipher } from "./keys.js";
@@ -34,13 +35,34 @@ export function relayFor(env, issueRequest = fetch) {
       );
       if (!res.ok) throw Error("TURN unavailable");
       const { iceServers } = await res.json();
-      const grant = iceServers.find(
-        (i) => i.username && i.credential && Array.isArray(i.urls),
-      );
-      const urls = grant.urls.filter((url) =>
-        /^turns:turn\.cloudflare\.com:(443|5349)\?transport=tcp$/.test(url),
-      );
-      if (!urls.length) throw Error("Missing TURN TLS");
+      const grants = [iceServers]
+        .flat()
+        .filter((i) => i?.username && i.credential)
+        .map((i) => ({
+          ...i,
+          urls: [i.urls]
+            .flat()
+            .filter(
+              (url) =>
+                typeof url === "string" &&
+                /^turns:turn\.cloudflare\.com:(443|5349)(?:\?transport=tcp)?$/.test(
+                  url,
+                ),
+            ),
+        }));
+      const grant = grants.find((i) => i.urls.length);
+      if (!grant) throw Error("Missing TURN TLS");
+      const urls = [
+        ...new Set(
+          grants
+            .filter(
+              (i) =>
+                i.username === grant.username &&
+                i.credential === grant.credential,
+            )
+            .flatMap((i) => i.urls),
+        ),
+      ];
       return { urls, username: grant.username, credential: grant.credential };
     };
   }
@@ -91,7 +113,9 @@ export function calls(
 ) {
   const relay = relayFor(env);
   const active = new Map();
+  const closeMedia = mediaRelay(app, secured, { pool, events, limit }, active);
   function end(c) {
+    closeMedia(c);
     active.delete(c.from);
     active.delete(c.to);
     events.publish([c.from, c.to], {

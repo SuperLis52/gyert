@@ -27,7 +27,7 @@ export async function createApp(pool, env) {
   });
   await app.register(cookie);
   await app.register(websocket, {
-    options: { maxPayload: 512, perMessageDeflate: false },
+    options: { maxPayload: 16384, perMessageDeflate: false },
   });
   const events = channel(pool);
   const deps = {
@@ -137,6 +137,8 @@ export async function createApp(pool, env) {
     "feed.js",
     "feed.css",
     "calls.js",
+    "bridge.js",
+    "voice-worklet.js",
     "organizer.js",
     "organizer.css",
     "presence.js",

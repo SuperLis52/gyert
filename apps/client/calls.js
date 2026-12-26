@@ -1,12 +1,13 @@
+import { prepareAudio, relayMedia } from "./bridge.js";
 import { button, div, el, text } from "./ui.js";
 import { contact, requireTrust } from "./vault.js";
 const pgp = await (import.meta.url.startsWith("file:")
   ? import("openpgp")
   : import("./openpgp.mjs"));
 const notice =
-  "При прямом соединении собеседник и STUN-сервер Google могут узнать ваш IP-адрес. Если доступен ретранслятор TURN, он также может видеть ваш IP и зашифрованный трафик. Оставьте Gyert открытым. В некоторых сетях соединение недоступно.";
+  "Оставьте Gyert открытым. При прямой связи собеседник и STUN Google могут узнать ваш IP. Если прямой связи нет, зашифрованные данные могут пройти через TURN или сервер Gyert.";
 
-export async function packCall(me, to, id, description, video) {
+export async function packCall(me, to, id, description, video, mediaKey) {
   const text = JSON.stringify([
     "gyert-call-v1",
     to.chat,
@@ -17,6 +18,7 @@ export async function packCall(me, to, id, description, video) {
     Date.now(),
     video,
     description.sdp,
+    ...(mediaKey ? [mediaKey] : []),
   ]);
   return pgp.encrypt({
     message: await pgp.createMessage({ text }),
@@ -34,10 +36,13 @@ export async function unpackCall(me, to, event) {
   });
   if (signatures.length !== 1) throw Error();
   await signatures[0].verified;
-  const [tag, chat, sender, recipient, id, type, at, video, sdp] =
+  const [tag, chat, sender, recipient, id, type, at, video, sdp, mediaKey] =
     JSON.parse(data);
   if (
     tag !== "gyert-call-v1" ||
+    (mediaKey !== undefined &&
+      (typeof mediaKey !== "string" ||
+        !/^([A-Za-z0-9+/]{43})=$/.test(mediaKey))) ||
     chat !== to.chat ||
     sender !== to.peer ||
     recipient !== me.id ||
@@ -51,7 +56,11 @@ export async function unpackCall(me, to, event) {
     (!video && /^m=video/m.test(sdp))
   )
     throw Error();
-  return { video, description: { type, sdp } };
+  return {
+    video,
+    ...(mediaKey ? { mediaKey } : {}),
+    description: { type, sdp },
+  };
 }
 
 function dialButton(video, fn) {
@@ -85,7 +94,7 @@ const statusFor = (e) =>
           : e.name === "NotFoundError"
             ? "Устройство не найдено. Проверьте микрофон и камеру."
             : "Не удалось установить соединение.";
-export function createCalls({ me, root, request }) {
+export function createCalls({ me, root, request, label, face }) {
   let current,
     stopped = false;
   const device = crypto.randomUUID();
@@ -99,6 +108,11 @@ export function createCalls({ me, root, request }) {
     clearTimeout(c.timeout);
     clearInterval(c.ping);
     clearInterval(c.clock);
+    clearTimeout(c.fallback);
+    c.stopBridge?.();
+    c.audio?.close().catch(() => {});
+    c.local && (c.local.srcObject = null);
+    c.remote && (c.remote.srcObject = null);
     release(c.stream);
     c.pc?.close();
     c.box.close();
@@ -170,7 +184,8 @@ export function createCalls({ me, root, request }) {
     c.box.replaceChildren(
       text("small", c.incoming ? "Входящий звонок" : "Gyert"),
       text("h2", title),
-      text("strong", "@" + c.name),
+      face(c.peer, c.name),
+      text("strong", label(c.peer, c.name)),
       text("small", notice),
       text(
         "small",
@@ -215,22 +230,69 @@ export function createCalls({ me, root, request }) {
     c.local.setAttribute("playsinline", "");
     c.local.defaultMuted = true;
     c.detail = text("small", "", "call-detail");
-    const play = button(
+    const play = (c.play = button(
       "Включить звук",
-      () => c.remote.play().catch(() => {}),
+      () =>
+        c.bridged
+          ? c.audio.resume().catch(() => {})
+          : c.remote.play().catch(() => {}),
       "secondary",
-    );
+    ));
     play.hidden = true;
     c.remote.onplaying = () => {
       play.hidden = true;
     };
     c.remote.onpause = () => {
-      if (live(c)) play.hidden = false;
+      if (live(c) && !c.bridged) play.hidden = false;
     };
     c.remote.onloadedmetadata = () =>
       c.remote.play().catch(() => {
         play.hidden = false;
       });
+    c.backup = button(
+      "Нет связи? Перейти через Gyert",
+      () => fallback(c),
+      "call-backup",
+    );
+    c.backup.hidden = true;
+    const flip = button(
+      "Сменить камеру",
+      async () => {
+        const old = c.stream?.getVideoTracks()[0];
+        if (!old || !old.enabled) return;
+        flip.disabled = true;
+        const back = old.getSettings().facingMode !== "environment";
+        let next;
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { exact: back ? "environment" : "user" },
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+          });
+          next = stream.getVideoTracks()[0];
+          if (!live(c)) return release(stream);
+          const sender = c.pc.getSenders().find((s) => s.track === old);
+          if (!c.bridged) await sender.replaceTrack(next);
+          if (!live(c)) return release(stream);
+          next.enabled = old.enabled;
+          next.onended = old.onended;
+          c.stream.removeTrack(old);
+          old.stop();
+          c.stream.addTrack(next);
+          c.local.srcObject = c.stream;
+          c.local.style.transform = back ? "none" : "scaleX(-1)";
+          c.local.play().catch(() => {});
+        } catch {
+          next?.stop();
+          flip.textContent = "Другая камера недоступна";
+        } finally {
+          flip.disabled = false;
+        }
+      },
+      "call-flip",
+    );
     const toggle = (kind, title) => {
       const btn = button(
         title,
@@ -238,6 +300,7 @@ export function createCalls({ me, root, request }) {
           const track = c.stream?.getTracks().find((t) => t.kind === kind);
           if (!track) return;
           track.enabled = !track.enabled;
+          if (kind === "video") flip.disabled = !track.enabled;
           btn.setAttribute("aria-pressed", String(track.enabled));
           btn.textContent = title + (track.enabled ? "" : " выкл.");
         },
@@ -247,7 +310,8 @@ export function createCalls({ me, root, request }) {
       return btn;
     };
     c.box.replaceChildren(
-      text("strong", "@" + c.name),
+      c.video ? null : face(c.peer, c.name),
+      text("strong", label(c.peer, c.name)),
       c.status,
       c.detail,
       div("call-stage", c.remote, c.local),
@@ -258,6 +322,8 @@ export function createCalls({ me, root, request }) {
         c.video ? toggle("video", "Камера") : null,
         end,
       ),
+      c.video ? flip : null,
+      c.backup,
     );
   }
   async function route(c) {
@@ -275,7 +341,7 @@ export function createCalls({ me, root, request }) {
             i.nominated &&
             i.state === "succeeded",
         );
-      if (!pair || !live(c)) return;
+      if (!pair || !live(c) || c.bridged) return;
       const candidates = [
         stats.get(pair.localCandidateId),
         stats.get(pair.remoteCandidateId),
@@ -291,7 +357,8 @@ export function createCalls({ me, root, request }) {
     }
   }
   function connected(c) {
-    route(c);
+    clearTimeout(c.fallback);
+    if (!c.bridged) route(c);
     clearTimeout(c.timeout);
     if (!c.clock) {
       const since = Date.now();
@@ -332,26 +399,76 @@ export function createCalls({ me, root, request }) {
         c.recoverTimer = setTimeout(() => recoverAnswer(c), 3000);
     }
   }
+  function fallback(c) {
+    if (!live(c) || c.stopBridge || !c.peerKey || !c.ownKey || !c.accepted)
+      return;
+    clearTimeout(c.fallback);
+    c.backup.hidden = true;
+    c.detail.textContent = "Подключаем резервную связь…";
+    let switched = false;
+    const timeout = setTimeout(failed, 15000);
+    function failed() {
+      clearTimeout(timeout);
+      if (!live(c)) return;
+      c.stopBridge?.();
+      if (!switched && c.status.classList.contains("call-connected")) {
+        c.detail.textContent =
+          "Резервная связь недоступна. Остались на WebRTC.";
+        return;
+      }
+      finish(c, "Связь прервана. Попробуйте другую сеть.");
+    }
+    relayMedia(c, {
+      started() {
+        switched = c.bridged = true;
+        clearTimeout(c.timeout);
+        c.pc.close();
+        c.remote.srcObject = null;
+        c.status.classList.remove("call-connected");
+        c.status.textContent = "Ждём звук…";
+        c.detail.textContent = c.video
+          ? "Через Gyert · видео низкого разрешения"
+          : "Через Gyert";
+        const update = () => {
+          c.play.hidden = c.audio.state === "running";
+        };
+        c.audio.onstatechange = update;
+        update();
+        c.audio.resume().catch(() => {});
+      },
+      heard() {
+        clearTimeout(timeout);
+        connected(c);
+      },
+      failed,
+    });
+  }
   function connecting(c) {
+    c.accepted = true;
+    if (c.ownKey && c.peerKey) {
+      c.backup.hidden = false;
+      if (c.requested || c.failed) return fallback(c);
+      if (!c.clock)
+        c.fallback = setTimeout(() => fallback(c), c.relay ? 9000 : 6000);
+    }
     if (c.clock) return;
     clearTimeout(c.timeout);
     c.status.textContent = "Соединяем…";
     c.detail.textContent = c.relay
-      ? "Проверяем прямое соединение и ретранслятор…"
-      : "Проверяем прямое соединение…";
+      ? "Проверяем прямую связь и TURN…"
+      : "Проверяем прямую связь…";
     c.timeout = setTimeout(
       () =>
         finish(
           c,
-          c.relay
-            ? "Не удалось соединиться даже через ретранслятор."
-            : "Нет прямого соединения. Попробуйте другую сеть. TURN недоступен.",
+          "Нет связи. Обновите Gyert на обоих устройствах и повторите звонок.",
         ),
-      20000,
+      25000,
     );
   }
   async function startCall(c) {
     controls(c);
+    if (!c.incoming || c.peerKey) prepareAudio(c);
     try {
       // Keep getUserMedia directly on the Accept/Call gesture for mobile Safari.
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -404,27 +521,31 @@ export function createCalls({ me, root, request }) {
         bundlePolicy: "max-bundle",
       }));
       function stateChanged() {
-        if (!live(c)) return;
+        if (!live(c) || c.bridged) return;
         const state = pc.connectionState || pc.iceConnectionState;
         if (state === "connected" || state === "completed") connected(c);
-        if (state === "failed" || pc.iceConnectionState === "failed")
-          finish(
-            c,
-            relay
-              ? "Маршрут недоступен. Попробуйте другую сеть."
-              : "Сеть не пропускает прямой вызов. Ретранслятор недоступен.",
-          );
+        if (state === "failed" || pc.iceConnectionState === "failed") {
+          c.failed = true;
+          if (c.accepted && c.ownKey && c.peerKey) fallback(c);
+          else if (c.accepted)
+            finish(
+              c,
+              "Сеть не пропускает звонок. Обновите Gyert на обоих устройствах.",
+            );
+        }
         if (state === "disconnected") {
           c.status.classList.remove("call-connected");
           c.status.textContent = "Восстанавливаем связь…";
           clearTimeout(c.timeout);
-          c.timeout = setTimeout(() => finish(c, "Связь прервана"), 15000);
+          clearTimeout(c.fallback);
+          c.fallback = setTimeout(() => fallback(c), 3200);
+          c.timeout = setTimeout(() => finish(c, "Связь прервана"), 20000);
         }
       }
       pc.onconnectionstatechange = stateChanged;
       pc.oniceconnectionstatechange = stateChanged;
       pc.onicecandidateerror = () => {
-        if (!c.clock && live(c))
+        if (!c.clock && live(c) && !c.stopBridge)
           c.detail.textContent =
             "Один из сетевых маршрутов недоступен. Проверяем другие…";
       };
@@ -445,7 +566,7 @@ export function createCalls({ me, root, request }) {
       // Batch ICE candidates in the signed description. No trickle over the socket.
       if (pc.iceGatheringState !== "complete")
         await new Promise((resolve) => {
-          const timer = setTimeout(resolve, relay ? 10000 : 7000);
+          const timer = setTimeout(resolve, relay ? 6500 : 3000);
           pc.onicegatheringstatechange = () => {
             if (pc.iceGatheringState === "complete") {
               clearTimeout(timer);
@@ -460,9 +581,10 @@ export function createCalls({ me, root, request }) {
         c.id,
         pc.localDescription,
         c.video,
+        c.ownKey,
       );
       if (!live(c)) return;
-      if (c.incoming) connecting(c);
+
       if (!c.incoming) {
         c.status.textContent = "Вызов…";
         c.detail.textContent =
@@ -474,8 +596,10 @@ export function createCalls({ me, root, request }) {
         return;
       }
       c.routed = true;
-      if (c.incoming) heartbeat(c);
-      else if (!c.answered) {
+      if (c.incoming) {
+        connecting(c);
+        heartbeat(c);
+      } else if (!c.answered) {
         clearTimeout(c.timeout);
         c.timeout = setTimeout(() => finish(c, "Нет ответа"), 45000);
         c.recoverTimer = setTimeout(() => recoverAnswer(c), 2600);
@@ -496,11 +620,17 @@ export function createCalls({ me, root, request }) {
         await requireTrust(me, c.key);
         if (!live(c)) return;
         c.offer = signal.description;
+        c.peerKey = signal.mediaKey;
         c.video = signal.video;
         prompt(c);
         return;
       }
       if (!c || c.id !== event.id || c.chat !== event.chat) return;
+      if (event.action === "bridge") {
+        c.requested = true;
+        fallback(c);
+        return;
+      }
       if (
         event.action === "end" ||
         (event.action === "taken" && event.device !== device)
@@ -515,12 +645,22 @@ export function createCalls({ me, root, request }) {
       ) {
         c.answered = true;
         clearTimeout(c.recoverTimer);
-        const { description, video } = await unpackCall(me, c.key, event);
+        const { description, video, mediaKey } = await unpackCall(
+          me,
+          c.key,
+          event,
+        );
         if (video !== c.video) throw Error();
         if (!live(c)) return;
+        c.peerKey = mediaKey;
         connecting(c);
         heartbeat(c);
-        await c.pc.setRemoteDescription(description);
+        try {
+          await c.pc.setRemoteDescription(description);
+        } catch (e) {
+          if (!c.peerKey || !c.ownKey) throw e;
+          fallback(c);
+        }
       }
     } catch (e) {
       if (c) finish(c, statusFor(e), !c.incoming);

@@ -86,7 +86,9 @@ export function channel(pool) {
     if (ws.bufferedAmount > 32768) return close(ws, 1013);
     ws.send(JSON.stringify(data));
   }
+  let onRevoke;
   function revoke(id) {
+    onRevoke?.(id);
     grants.delete(id);
     for (const [ws, user] of clients)
       if (user.session === id) {
@@ -156,5 +158,14 @@ export function channel(pool) {
     clearInterval(timer);
     for (const ws of clients.keys()) close(ws, 1001);
   }
-  return { publish, revoke, attach, stop, presence };
+  return {
+    onRevoke: (fn) => {
+      onRevoke = fn;
+    },
+    publish,
+    revoke,
+    attach,
+    stop,
+    presence,
+  };
 }

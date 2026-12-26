@@ -26,7 +26,11 @@ async function observe(page) {
     (expected) => {
       globalThis.WebSocket = new Proxy(globalThis.WebSocket, {
         construct(target, args) {
-          if (String(args[0]) !== expected)
+          if (
+            ![expected, expected.slice(0, -2) + "calls/media"].includes(
+              String(args[0]),
+            )
+          )
             throw Error("Unexpected WebSocket destination");
           return Reflect.construct(target, args);
         },
@@ -80,7 +84,7 @@ async function observe(page) {
   });
   page.on("websocket", (ws) => {
     const expected = origin.replace("https:", "wss:") + "/api/v1/ws";
-    if (ws.url() !== expected) {
+    if (![expected, expected.slice(0, -2) + "calls/media"].includes(ws.url())) {
       const url = new URL(ws.url(), origin);
       if (ci)
         console.log(
@@ -820,7 +824,10 @@ async function run() {
         ...original,
         set(handler) {
           original.set.call(this, function (e) {
-            if (JSON.parse(e.data).action === "answer") {
+            if (
+              this.url.endsWith("/ws") &&
+              JSON.parse(e.data).action === "answer"
+            ) {
               globalThis.droppedAnswer = true;
               return;
             }
@@ -856,6 +863,38 @@ async function run() {
       await p.locator(".call-end").click();
       await expect(q.locator(".call-sheet")).toHaveCount(0, { timeout });
     }
+    stage = "no-ice-bridge";
+    for (const page of [p, q])
+      await page.evaluate(() => {
+        globalThis.RTCPeerConnection = new Proxy(globalThis.RTCPeerConnection, {
+          construct(target, [config]) {
+            return new target({
+              ...config,
+              iceServers: [],
+              iceTransportPolicy: "relay",
+            });
+          },
+        });
+      });
+    await p.locator(".call-video").click();
+    await p.locator(".call-start").click();
+    await q.locator(".call-accept").click({ timeout: 20000 });
+    for (const page of [p, q]) {
+      await expect(page.locator(".call-connected")).toBeAttached({
+        timeout: 26000,
+      });
+      await expect(page.locator(".call-detail")).toContainText("Через Gyert");
+      await expect(
+        page.locator(".call-bridge-video[data-frame=true]"),
+      ).toBeVisible({ timeout: 8000 });
+      await page.locator(".call-mute").click();
+      await expect(page.locator(".call-mute")).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+    }
+    await q.locator(".call-end").click();
+    await expect(p.locator(".call-sheet")).toHaveCount(0, { timeout });
     stage = "message-edits";
     await send(p, "before");
     await p.locator(".msg-menu").click();

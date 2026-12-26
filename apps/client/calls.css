@@ -113,3 +113,35 @@ audio.call-remote {
     padding-bottom: max(20px, env(safe-area-inset-bottom));
   }
 }
+.call-sheet .avatar {
+  margin: auto;
+  width: 80px;
+  height: 80px;
+  font-size: 1.55rem;
+}
+.call-sheet .call-backup,
+.call-sheet .call-flip {
+  font-size: 0.87rem;
+  font-weight: 550;
+  min-height: 44px;
+  color: var(--accent);
+  border-radius: 24px;
+}
+.call-sheet .call-flip {
+  background: var(--tint);
+}
+.call-sheet .call-connected::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #21bf84;
+}
+.call-sheet .call-bridge-video {
+  max-height: 38dvh;
+}
+.call-sheet .call-actions button:active {
+  transform: scale(0.97);
+}

@@ -178,8 +178,8 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
       { username, invite: code, password, testOnly: true },
       status,
     );
-  const socket = (cookie, from = origin) =>
-    app.injectWS("/api/v1/ws", {
+  const socket = (cookie, from = origin, path = "/api/v1/ws") =>
+    app.injectWS(path, {
       socket: { remoteAddress: "192.0.2.1" },
       headers: { host, origin: from, cookie },
     });

@@ -318,7 +318,13 @@ function messenger(user, me) {
     open,
   });
   side.insertBefore(org.bar, list);
-  const calls = createCalls({ me, request, root });
+  const calls = createCalls({
+    me,
+    request,
+    root,
+    label: (id, name) => people.name(people.find(id, name)),
+    face: (id, name) => people.face(people.find(id, name)),
+  });
   const people = createPeople({
     user,
     me,
