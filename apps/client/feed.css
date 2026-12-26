@@ -340,8 +340,7 @@
   border-radius: 14px;
   overscroll-behavior: contain;
 }
-.reel-copy .caption-more,
-.reel-copy .reel-hint {
+.reel-copy .caption-more {
   min-height: 30px;
   font-size: 0.82rem;
   width: fit-content;
@@ -447,9 +446,7 @@ dialog .reel-picker:focus-within {
   stroke-width: 1.75;
   stroke-linejoin: round;
 }
-.reel-art .reel-copy {
-  right: 20px;
-}
+
 dialog .publish-preview {
   width: 100%;
   background: #030912;
@@ -531,9 +528,7 @@ dialog .reel-form .primary {
     width: 21px;
     height: 21px;
   }
-  .reel-copy .reel-hint {
-    display: none;
-  }
+
   .reel-caption {
     max-height: 2.72em;
   }
@@ -544,12 +539,178 @@ dialog .reel-form .primary {
     max-height: calc(100dvh - var(--rail) - 78px);
     overflow-y: auto;
   }
-  .reel-art .reel-by {
-    display: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .reel.loading .reel-play:before {
     animation: none;
   }
+}
+.reel .reel-play {
+  touch-action: manipulation;
+}
+.like-burst {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100px;
+  height: 100px;
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 24px #d20d4590);
+}
+.like-burst svg {
+  width: 100%;
+  height: 100%;
+  fill: #ff355f;
+  stroke: #ff8297;
+  stroke-width: 0.7;
+}
+.reels .reel-by {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 6px 2px 0;
+  border-radius: 24px;
+  text-align: left;
+  color: white;
+  gap: 10px;
+}
+.by-copy {
+  min-width: 0;
+}
+.reel-by > img {
+  border: 0;
+  border-radius: 0;
+}
+.reel-tools .flag-like[aria-pressed="true"] svg {
+  animation: like-pop 0.35s ease-out;
+}
+@keyframes like-pop {
+  40% {
+    transform: scale(1.34) rotate(-8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reel-tools .flag-like[aria-pressed="true"] svg {
+    animation: none;
+  }
+}
+.publish-identity {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+.publish-as {
+  font: inherit;
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  border: 1px solid var(--edge);
+  background: var(--group);
+  color: inherit;
+  border-radius: 14px;
+  padding: 10px;
+  min-height: 44px;
+}
+dialog[open]:has(.publisher-header) {
+  width: min(94vw, 480px);
+  max-height: 88dvh;
+  gap: 12px;
+}
+.publisher-header {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.publisher-header > img,
+.publisher-header > .avatar {
+  width: 76px;
+  height: 76px;
+  font-size: 1.55rem;
+}
+.publisher-header > strong {
+  font-size: 1.3rem;
+}
+.publisher-actions:empty {
+  display: none;
+}
+.publisher-actions button {
+  width: 100%;
+}
+.publisher-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.publisher-grid .publisher-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 9px;
+  overflow: hidden;
+  isolation: isolate;
+  aspect-ratio: 3/4;
+  border-radius: 12px;
+  background: linear-gradient(140deg, #1673a8, #133458);
+  color: white;
+  text-align: left;
+}
+.publisher-grid .studio-1 {
+  background: radial-gradient(
+    ellipse at 70% 50%,
+    #043578 16%,
+    #548de6 31%,
+    #adabfe 32%,
+    #084f89 34%,
+    #031733 58%
+  );
+}
+.publisher-grid .studio-2 {
+  background: radial-gradient(
+    ellipse at 60% 10%,
+    #2c1234 28%,
+    #9f326f 43%,
+    #ffc4ac 46%,
+    #943850 49%,
+    #2a0a22 76%
+  );
+}
+.publisher-tile img,
+.publisher-tile:before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.publisher-tile:before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(transparent 25%, #01091bde);
+}
+.publisher-tile svg {
+  margin-bottom: auto;
+  fill: white;
+  width: 16px;
+  height: 16px;
+}
+.publisher-tile span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+}
+.publisher-tile small {
+  font-size: 0.7rem;
+  color: #deefff;
 }

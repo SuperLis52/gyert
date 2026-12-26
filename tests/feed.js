@@ -62,7 +62,7 @@ export async function testFeed({ api, pool, a, b, c, app, host }) {
     b.data.id,
   ]);
   assert.equal((await get(b.cookie)).statusCode, 404);
-  assert.equal((await list(b)).length, 0);
+  assert.equal((await list(b)).filter((p) => !p.studio).length, 0);
   await flag("like", true, 404);
   await api(thread, b.cookie, body, 404);
   await pool.query("DELETE FROM blocks WHERE actor=$1 AND peer=$2", [
@@ -70,7 +70,7 @@ export async function testFeed({ api, pool, a, b, c, app, host }) {
     b.data.id,
   ]);
   await flag("report");
-  assert.equal((await list(b)).length, 0);
+  assert.equal((await list(b)).filter((p) => !p.studio).length, 0);
   assert.equal((await get(b.cookie)).statusCode, 404);
   const webm = (
     await api("feed", c.cookie, {
@@ -89,4 +89,56 @@ export async function testFeed({ api, pool, a, b, c, app, host }) {
   assert.equal((await get(a.cookie)).statusCode, 404);
   assert.equal((await pool.query("SELECT * FROM feed_flags")).rows.length, 0);
   await api("feed/" + webm.id, c.cookie, {}, 200, {}, "DELETE");
+  const studio = await list(b, "?publisher=studio");
+  assert.deepEqual(
+    studio.map((p) => p.studio),
+    [1, 2],
+  );
+  const art = "feed/" + studio[0].id;
+  await api(art + "/flag", b.cookie, { kind: "like", on: true });
+  await api(art + "/flag", b.cookie, { kind: "save", on: true });
+  await api(art + "/comments", b.cookie, {
+    nonce: randomUUID(),
+    body: "Супер",
+  });
+  const [savedArt] = await list(b, "?scope=saved");
+  assert.equal(savedArt.likes, 1);
+  assert.equal(savedArt.comments, 1);
+  await api(art, b.cookie, {}, 404, {}, "DELETE");
+  await api(art + "/flag", b.cookie, { kind: "report", on: true });
+  await api("feed/studio/1", b.cookie, null, 404);
+  assert.equal((await list(b, "?publisher=studio")).length, 1);
+  const channel = (
+    await api("rooms", a.cookie, { title: "Кино", kind: "channel" })
+  ).data.id;
+  const group = (await api("rooms", a.cookie, { title: "Клуб", kind: "group" }))
+    .data.id;
+  const pub = { ...data, nonce: randomUUID(), channel };
+  await api("feed", b.cookie, pub, 403);
+  await api("feed", a.cookie, { ...pub, channel: group }, 403);
+  assert.ok(
+    (await api("feed/publishers", a.cookie)).data.some((c) => c.id === channel),
+  );
+  assert.ok(
+    !(await api("feed/publishers", b.cookie)).data.some(
+      (c) => c.id === channel,
+    ),
+  );
+  const created = (await api("feed", a.cookie, pub)).data;
+  const [clip] = await list(b, "?publisher=" + channel);
+  assert.equal(clip.nickname, "Кино");
+  assert.equal(clip.username, null);
+  assert.equal(clip.publisher, channel);
+  assert.equal(clip.id, created.id);
+  assert.equal((await list(a, "?publisher=" + a.data.id)).length, 0);
+  await api("feed", a.cookie, { ...pub, channel: null }, 409);
+  await pool.query("DELETE FROM rooms WHERE id IN ($1,$2)", [channel, group]);
+  assert.equal((await list(a, "?publisher=" + channel)).length, 0);
+  await api("contacts/phone-book", "", null, 401);
+  await api(
+    "contacts/phone-book",
+    a.cookie,
+    { revision: null, armor: "+12345" },
+    400,
+  );
 }

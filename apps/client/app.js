@@ -277,7 +277,14 @@ function messenger(user, me) {
   const panel = el("section", { className: "panel" });
   const dialog = el("dialog");
   root.replaceChildren(side, panel, dialog);
-  const feed = createFeed({ root, side, dock, dialog, request });
+  const feed = createFeed({
+    root,
+    side,
+    dock,
+    dialog,
+    request,
+    people: () => people,
+  });
   let active = null,
     chats = [],
     closed = false,

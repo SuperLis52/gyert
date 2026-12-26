@@ -1,3 +1,4 @@
+import { rooms } from "./rooms.js";
 import { button, el, div, text, icon, mark, avatar, symbol } from "./ui.js";
 
 const max = 5 * 1024 * 1024;
@@ -18,24 +19,12 @@ const encode = (file) =>
     reader.onload = () => resolve(reader.result.split(",")[1]);
     reader.readAsDataURL(file);
   });
-const originals = [
-  {
-    studio: 1,
-    title: "Орбита",
-    caption: "Перелистывай ролики вверх. Коснись видео, чтобы остановить его.",
-  },
-  {
-    studio: 2,
-    title: "Дюны",
-    caption: "Добавь своё видео кнопкой «+» вверху.",
-  },
-];
 const scopes = [
   ["all", "Лента"],
   ["saved", "Сохранённые"],
   ["mine", "Мои"],
 ];
-export function createFeed({ root, side, dock, dialog, request }) {
+export function createFeed({ root, side, dock, dialog, request, people }) {
   const wrap = el("section", { className: "reels", ariaLabel: "Видео" });
   const track = div("reel-track"),
     toast = el("output", { className: "reel-toast" });
@@ -96,7 +85,9 @@ export function createFeed({ root, side, dock, dialog, request }) {
     cleanup = null;
     if (
       !dialog.open &&
-      dialog.querySelector(".publish,.reel-form,.reel-confirm,.share-clip")
+      dialog.querySelector(
+        ".publish,.reel-form,.reel-confirm,.share-clip,.publisher-header,.rooms",
+      )
     )
       dialog.replaceChildren();
     sync();
@@ -127,6 +118,7 @@ export function createFeed({ root, side, dock, dialog, request }) {
     if (!active) return;
     const { player, card } = active;
     active = null;
+    card.cancelTap();
     player.pause();
     if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
     player.removeAttribute("src");
@@ -278,25 +270,25 @@ export function createFeed({ root, side, dock, dialog, request }) {
       more = data.next;
       track.append(...data.items.map(makeCard));
       if (!track.children.length) {
-        if (scope === "all" && !post) track.append(...originals.map(makeCard));
-        else
-          track.append(
-            div(
-              "reel-empty",
-              mark(),
-              text(
-                "h2",
-                post
-                  ? "Видео недоступно"
-                  : scope === "mine"
-                    ? "Здесь будут твои видео"
-                    : "Нет сохранённых видео",
-              ),
-              scope === "mine"
-                ? button("Добавить видео", choose, "primary")
-                : button("В ленту", () => load("all"), "secondary"),
+        track.append(
+          div(
+            "reel-empty",
+            mark(),
+            text(
+              "h2",
+              post
+                ? "Видео недоступно"
+                : scope === "mine"
+                  ? "Здесь будут твои видео"
+                  : scope === "saved"
+                    ? "Нет сохранённых видео"
+                    : "Пока нет видео",
             ),
-          );
+            scope !== "saved" && !post
+              ? button("Добавить видео", choose, "primary")
+              : button("В ленту", () => load("all"), "secondary"),
+          ),
+        );
       }
       if (active) next.disabled = !active.card.nextElementSibling && !more;
       update();
@@ -326,16 +318,66 @@ export function createFeed({ root, side, dock, dialog, request }) {
       disablePictureInPicture: true,
     });
     player.defaultMuted = true;
+    let pendingTap;
     const play = button(
       "",
-      () => {
+      (e) => {
         if (active?.card !== card) return;
-        active.paused = !active.paused;
-        card.classList.toggle("halted", active.paused);
-        sync();
+        const current = active;
+        const pause = () => {
+          pendingTap = null;
+          if (active !== current) return;
+          current.paused = !current.paused;
+          card.classList.toggle("halted", current.paused);
+          sync();
+        };
+        // Keyboard activation is immediate. Delay a tap only for the second
+        // click window, so a double tap never flips playback or removes a like.
+        if (e.detail === 0 && !e.clientX && !e.clientY) {
+          clearTimeout(pendingTap);
+          pause();
+          return;
+        }
+        if (!pendingTap) {
+          pendingTap = setTimeout(pause, 295);
+          return;
+        }
+        clearTimeout(pendingTap);
+        pendingTap = null;
+        const heart = card.querySelector(".flag-like");
+        if (!item.liked && !heart.disabled) heart.click();
+        const bounds = card.getBoundingClientRect();
+        const burst = div("like-burst", symbol("heart"));
+        burst.setAttribute("aria-hidden", "true");
+        card.append(burst);
+        const x = Math.max(
+            54,
+            Math.min(bounds.width - 54, e.clientX - bounds.left),
+          ),
+          y = Math.max(
+            70,
+            Math.min(bounds.height - 70, e.clientY - bounds.top),
+          );
+        const origin = "translate(" + (x - 50) + "px," + (y - 50) + "px)";
+        const frames = (reduced ? [1, 1] : [0.4, 1.22, 0.94, 1, 1.08]).map(
+          (v, i, all) => ({
+            transform: origin + " rotate(-12deg) scale(" + v + ")",
+            opacity: i === all.length - 1 ? 0 : 1,
+          }),
+        );
+        burst
+          .animate(frames, {
+            duration: reduced ? 320 : 770,
+            easing: "ease-out",
+          })
+          .finished.finally(() => burst.remove());
       },
       "reel-play",
     );
+    card.cancelTap = () => {
+      clearTimeout(pendingTap);
+      pendingTap = null;
+    };
     play.setAttribute("aria-label", "Пауза или воспроизведение");
     play.append(symbol("play"));
     const retry = button(
@@ -348,20 +390,27 @@ export function createFeed({ root, side, dock, dialog, request }) {
     );
     retry.hidden = true;
     const caption = text("p", item.caption, "reel-caption");
-    const detail = div(
-      "reel-copy",
+    const by = button("", () => author(item), "reel-by");
+    by.append(
+      item.studio ? mark() : avatar(item.nickname || item.username),
       div(
-        "reel-by",
-        item.studio ? mark() : avatar(item.nickname || item.username),
-        div(
-          "",
-          text("strong", item.studio ? "Gyert" : "@" + item.username),
-          text(
-            "small",
-            item.studio ? "Визуальная серия" : item.nickname || "Видео",
-          ),
+        "by-copy",
+        text("strong", item.nickname || "@" + item.username),
+        text(
+          "small",
+          item.studio
+            ? "Визуальная серия"
+            : item.channel
+              ? "Канал"
+              : item.nickname
+                ? "@" + item.username
+                : "Профиль",
         ),
       ),
+    );
+    const detail = div(
+      "reel-copy",
+      by,
       item.studio ? text("h2", item.title) : null,
       caption,
     );
@@ -379,9 +428,8 @@ export function createFeed({ root, side, dock, dialog, request }) {
     const tools = div("reel-tools");
     if (item.studio) {
       card.classList.add("reel-art");
-      if (item.studio === 1)
-        detail.append(button("Листай вверх ↑", () => move(1), "reel-hint"));
-    } else {
+    }
+    {
       const base = "feed/" + item.id;
       function toggle(kind, title, glyph, field) {
         const btn = icon(
@@ -443,7 +491,7 @@ export function createFeed({ root, side, dock, dialog, request }) {
       player.onplay = updateSound;
       updateSound();
       tools.append(
-        sound,
+        ...(item.studio ? [] : [sound]),
         toggle("like", "Нравится", "heart", "liked"),
         discuss,
         toggle("save", "Сохранить", "bookmark", "saved"),
@@ -473,6 +521,122 @@ export function createFeed({ root, side, dock, dialog, request }) {
       el("progress", { max: 1, value: 0, ariaLabel: "Просмотрено" }),
     );
     return card;
+  }
+  async function author(item) {
+    const header = div("publisher-header"),
+      grid = div("publisher-grid"),
+      hint = text("small", "Загрузка…"),
+      controls = div("publisher-actions");
+    const opened = sheet(
+      item.channel ? "Канал" : item.studio ? "Gyert" : "Профиль",
+      header,
+      controls,
+      text("h3", "Видео"),
+      grid,
+      hint,
+    );
+    const id = item.studio ? "studio" : item.publisher;
+    const loadMore = button(
+      "Показать ещё",
+      () => list(),
+      "secondary more-clips",
+    );
+    hint.after(loadMore);
+    loadMore.hidden = true;
+    let cursor;
+    async function list() {
+      loadMore.disabled = true;
+      try {
+        const data = await request(
+          "feed?publisher=" + id + (cursor ? "&before=" + cursor : ""),
+        );
+        if (!opened()) return;
+        for (const clip of data.items) {
+          const tile = button(
+            "",
+            () => {
+              dialog.close();
+              load("all", clip.id);
+            },
+            "publisher-tile",
+          );
+          const length = Math.ceil(clip.duration / 1000);
+          const title = clip.title || clip.caption || "Видео";
+          tile.setAttribute("aria-label", title);
+          if (clip.cover?.startsWith("data:image/jpeg;base64,"))
+            tile.append(el("img", { src: clip.cover, alt: "" }));
+          if (clip.studio) tile.classList.add("studio-" + clip.studio);
+          tile.append(
+            symbol("play"),
+            text("span", title),
+            text(
+              "small",
+              Math.floor(length / 60) +
+                ":" +
+                String(length % 60).padStart(2, "0"),
+            ),
+          );
+          grid.append(tile);
+        }
+        cursor = data.next;
+        loadMore.hidden = !cursor;
+        hint.textContent = grid.children.length ? "" : "Нет доступных роликов";
+      } catch (e) {
+        hint.textContent = errorText(e);
+        loadMore.hidden = false;
+      } finally {
+        loadMore.disabled = false;
+      }
+    }
+    try {
+      if (item.studio) {
+        header.append(
+          mark(),
+          text("strong", "Gyert"),
+          text("small", "Визуальная серия"),
+        );
+      } else if (item.channel) {
+        const room = await request("rooms/" + id);
+        if (!opened()) return;
+        header.append(
+          avatar(room.title),
+          text("strong", room.title),
+          text("small", "Подписчики · " + room.members),
+        );
+        controls.append(
+          button(
+            "Открыть канал",
+            () => rooms({ dialog, request, channel: id }),
+            "primary visit-channel",
+          ),
+        );
+      } else {
+        const p = await request("profiles/" + id);
+        if (!opened()) return;
+        header.append(people().identity(p));
+        if (!item.mine) {
+          const send = button(
+            "Написать",
+            async () => {
+              send.disabled = true;
+              try {
+                await people().openPeer(p);
+              } catch {
+                hint.textContent =
+                  "Не удалось начать переписку. Проверь доступ к сообщениям.";
+              } finally {
+                send.disabled = false;
+              }
+            },
+            "primary visit-user",
+          );
+          controls.append(send);
+        }
+      }
+      await list();
+    } catch (e) {
+      if (opened()) hint.textContent = errorText(e);
+    }
   }
   function moderate(item) {
     const title = item.mine ? "Удалить видео" : "Пожаловаться и скрыть";
@@ -601,6 +765,17 @@ export function createFeed({ root, side, dock, dialog, request }) {
       accept: "video/mp4,video/webm,video/quicktime",
       ariaLabel: "Выбрать видео",
     });
+    const select = el(
+      "select",
+      { className: "publish-as", ariaLabel: "От чьего имени" },
+      el("option", { value: "" }, "@" + people().mine().username),
+    );
+    const as = el(
+      "label",
+      { className: "publish-identity" },
+      "От имени",
+      select,
+    );
     const fileLabel = text("span", "Выбрать видео");
     const picker = el(
       "label",
@@ -629,14 +804,39 @@ export function createFeed({ root, side, dock, dialog, request }) {
       async () => {
         const chosen = file.files[0];
         if (!chosen || !nonce || send.disabled) return;
-        send.disabled = file.disabled = caption.disabled = true;
+        send.disabled =
+          select.disabled =
+          file.disabled =
+          caption.disabled =
+            true;
         send.textContent = "Публикуем…";
         status.textContent = "";
         preview.pause();
         try {
           const media = await encode(chosen);
           if (!opened()) return;
-          await request("feed", { media, caption: caption.value, nonce });
+          let cover = null;
+          if (preview.readyState >= 2 && preview.videoWidth) {
+            const frame = el("canvas", { width: 180, height: 240 });
+            const scale = Math.max(
+              180 / preview.videoWidth,
+              240 / preview.videoHeight,
+            );
+            const w = preview.videoWidth * scale,
+              h = preview.videoHeight * scale;
+            frame
+              .getContext("2d")
+              .drawImage(preview, (180 - w) / 2, (240 - h) / 2, w, h);
+            const jpeg = frame.toDataURL("image/jpeg", 0.74);
+            if (jpeg.length <= 48000) cover = jpeg;
+          }
+          await request("feed", {
+            media,
+            caption: caption.value,
+            nonce,
+            channel: select.value || null,
+            cover,
+          });
           if (opened()) {
             dialog.close();
             load("all");
@@ -644,7 +844,11 @@ export function createFeed({ root, side, dock, dialog, request }) {
           }
         } catch (e) {
           status.textContent = errorText(e);
-          send.disabled = file.disabled = caption.disabled = false;
+          send.disabled =
+            select.disabled =
+            file.disabled =
+            caption.disabled =
+              false;
           send.textContent = "Опубликовать";
         }
       },
@@ -653,6 +857,7 @@ export function createFeed({ root, side, dock, dialog, request }) {
     send.disabled = true;
     const opened = sheet(
       "Новое видео",
+      as,
       text(
         "small",
         "До 60 секунд и 5 МБ. MP4 или MOV с H.264, WebM с VP8 или VP9.",
@@ -667,6 +872,24 @@ export function createFeed({ root, side, dock, dialog, request }) {
       status,
       send,
     );
+    request("feed/publishers")
+      .then((channels) => {
+        if (!opened()) return;
+        for (const ch of channels)
+          select.append(el("option", { value: ch.id }, "Канал · " + ch.title));
+      })
+      .catch(() => {
+        if (opened())
+          as.append(
+            text(
+              "small",
+              "Не удалось загрузить каналы. Доступен личный профиль.",
+            ),
+          );
+      });
+    select.onchange = () => {
+      if (nonce) nonce = crypto.randomUUID();
+    };
     const reset = () => {
       send.disabled = true;
       nonce = null;

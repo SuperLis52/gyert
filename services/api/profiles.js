@@ -41,7 +41,7 @@ function cleanText(value, max, multiline = false) {
 
 // The client renders the crop into a fresh JPEG. Accept only bounded frames,
 // never an arbitrary data URL, a filename, an external URL or SVG.
-function avatar(value) {
+export function avatar(value) {
   if (value === null) return null;
   check(typeof value === "string" && value.startsWith(jpeg));
   const encoded = value.slice(jpeg.length);
@@ -78,7 +78,7 @@ function avatar(value) {
   check(false);
 }
 
-async function privateAvatar(pool, owner, value) {
+async function privateEnvelope(pool, owner, value) {
   if (value === null || value === undefined) return;
   check(
     typeof value === "string" &&
@@ -350,7 +350,7 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     const peer = uuid(body.peer_id);
     check(peer !== owner);
     const value = body.private_avatar;
-    await privateAvatar(pool, owner, value);
+    await privateEnvelope(pool, owner, value);
     const added = await locked(pool, owner, async (c) => {
       const { rows } = await c.query(
         `
@@ -396,6 +396,42 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     return { ok: true };
   });
 
+  // Only a signed, self-encrypted book leaves the client. Never index numbers.
+  const phones = contacts + "/phone-book";
+  app.get(phones, secured, async (r) => {
+    const { rows } = await pool.query(
+      "SELECT revision,armor FROM phone_books WHERE owner=$1",
+      [r.user.id],
+    );
+    return rows[0] ?? { revision: null, armor: null };
+  });
+  app.post(phones, { ...secured, bodyLimit: 140000 }, async (r) => {
+    const owner = r.user.id;
+    limit("phone-book:" + owner, 12);
+    const { revision, armor } = payload(r.body, ["revision", "armor"]);
+    if (revision !== null) uuid(revision);
+    check(typeof armor === "string" || (armor === null && revision !== null));
+    return locked(pool, owner, async (c) => {
+      await privateEnvelope(c, owner, armor);
+      const { rows } =
+        armor === null
+          ? await c.query(
+              "DELETE FROM phone_books WHERE owner=$1 AND revision=$2 RETURNING NULL AS revision",
+              [owner, revision],
+            )
+          : revision === null
+            ? await c.query(
+                "INSERT INTO phone_books(owner,armor) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING revision",
+                [owner, armor],
+              )
+            : await c.query(
+                "UPDATE phone_books SET armor=$3, revision=gen_random_uuid() WHERE owner=$1 AND revision=$2 RETURNING revision",
+                [owner, revision, armor],
+              );
+      check(rows.length, 409);
+      return rows[0];
+    });
+  });
   app.post(contacts + "/import", secured, async (r) => {
     const owner = r.user.id;
     limit("import:" + owner, 6);

@@ -954,17 +954,37 @@ aside .dock {
   overflow: hidden;
   clip-path: inset(50%);
 }
-.developer-mark {
-  display: inline-flex;
-  justify-self: center;
-  gap: 5px;
+.identity-line {
+  display: flex;
   align-items: center;
-  color: var(--accent);
-  font-size: 0.78rem;
-  font-weight: 600;
+  justify-content: center;
+  gap: 3px;
+  max-width: 100%;
+}
+.identity-line strong {
+  min-width: 0;
+}
+.profile-heading .identity-line .developer-mark {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  width: 36px;
+  padding: 0;
+  flex: none;
+  border-radius: 50%;
+  background: transparent;
+}
+.profile-heading .developer-mark img {
+  width: 27px;
+  height: 27px;
+}
+.profile-heading .developer-mark[aria-expanded="true"] {
   background: var(--tint);
-  padding: 4px 10px;
-  border-radius: 18px;
+}
+.profile-heading .developer-info:not([hidden]) {
+  font-size: 0.83rem;
+  color: var(--accent);
+  padding-block: 3px;
 }
 .profile-summary .share-profile {
   margin-top: 7px;
@@ -1170,11 +1190,6 @@ dialog[open]:has(.settings-heading) > .top {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-}
-.profile-summary .profile-name .developer-mark {
-  order: 2;
-  background: var(--tint);
-  margin-top: 5px;
 }
 .profile-summary .share-profile {
   width: fit-content;

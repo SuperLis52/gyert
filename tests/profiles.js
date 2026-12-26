@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mayMessage } from "../services/api/profiles.js";
-import { protectPortrait, readPortrait, seal } from "../apps/client/vault.js";
+import {
+  readBook,
+  protectBook,
+  protectPortrait,
+  readPortrait,
+  seal,
+} from "../apps/client/vault.js";
 
 // A single black pixel encoded by canvas.toDataURL("image/jpeg", .65).
 const photo =
@@ -179,6 +185,31 @@ export async function testProfiles({
     },
   );
 
+  await t.test(
+    "phone books are signed, scoped to one account and protect concurrent edits",
+    async () => {
+      const entries = [["+12025550129", "Другая запись"]];
+      const route = "contacts/phone-book";
+      const armor = await protectBook(alice, entries);
+      assert.ok(!armor.includes("12025550129"));
+      assert.deepEqual(await readBook(alice, armor), entries);
+      await assert.rejects(readBook(bob, armor));
+      await assert.rejects(
+        readBook(alice, await protectPortrait(alice, b.data.id, photo)),
+      );
+      await api(route, b.cookie, { armor, revision: null }, 400);
+      const { revision } = (
+        await api(route, a.cookie, { armor, revision: null })
+      ).data;
+      assert.equal((await api(route, b.cookie)).data.armor, null);
+      assert.equal((await api(route, a.cookie)).data.armor, armor);
+      await api(route, a.cookie, { armor, revision: null }, 409);
+      const updated = (await api(route, a.cookie, { armor, revision })).data;
+      await api(route, a.cookie, { armor: null, revision }, 409);
+      await api(route, a.cookie, { armor: null, revision: updated.revision });
+      assert.equal((await api(route, a.cookie)).data.armor, null);
+    },
+  );
   await t.test(
     "private portraits are encrypted only to the viewer and scoped to their address book",
     async () => {

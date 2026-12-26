@@ -157,6 +157,22 @@ async function run() {
       r = right;
     await l.locator(".dock-feed").click();
     await expect(l.locator(".reel-art")).toHaveCount(2, { timeout });
+    const art = l.locator(".reel.current");
+    await art.locator(".reel-play").dblclick();
+    await expect(art.locator(".flag-like small")).toHaveText("1");
+    await art.locator(".reel-play").dblclick();
+    await expect(art.locator(".flag-like")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await art.locator(".flag-save").click();
+    await expect(art.locator(".flag-save")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await art.locator(".reel-by").click();
+    await expect(l.locator(".publisher-tile")).toHaveCount(2);
+    await l.keyboard.press("Escape");
     await l.locator(".reel-add").click();
     await l
       .locator("dialog input[type=file]")
@@ -170,12 +186,12 @@ async function run() {
     );
     await l.locator(".publish").click();
     assert.equal((await published).status(), 200);
-    await expect(l.locator(".reel-art")).toHaveCount(0, { timeout });
-    await expect(l.locator(".reel-caption")).toHaveText(
+    await expect(l.locator(".reel:not(.reel-art)")).toHaveCount(1, { timeout });
+    await expect(l.locator(".current .reel-caption")).toHaveText(
       "Лента <b>проверка</b>",
       { timeout },
     );
-    await expect(l.locator(".reel-caption b")).toHaveCount(0);
+    await expect(l.locator(".current .reel-caption b")).toHaveCount(0);
     await r.locator(".dock-feed").click();
     await r.waitForFunction(
       () =>
@@ -184,15 +200,21 @@ async function run() {
       null,
       { timeout: 15000 },
     );
-    await r.locator(".flag-like").click();
-    await expect(r.locator(".flag-like small")).toHaveText("1");
-    await r.locator(".flag-save").click();
-    await expect(r.locator(".flag-save")).toHaveAttribute(
+    await r.locator(".current .flag-like").click();
+    await expect(r.locator(".current .flag-like small")).toHaveText("1");
+    await r.locator(".current .flag-save").click();
+    await expect(r.locator(".current .flag-save")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     await r.locator(".reel-saved").click();
     await expect(r.locator(".reel-by strong")).toHaveText("@" + a.username);
+    await r.locator(".reel-by").click();
+    await expect(r.locator(".publisher-header strong")).toHaveText(
+      "@" + a.username,
+    );
+    await expect(r.locator(".publisher-tile")).toHaveCount(1);
+    await r.keyboard.press("Escape");
     await r.locator(".reel-discuss").click();
     await r.locator(".reel-form input").fill("Привет");
     await r.locator(".reel-form button").click();
@@ -200,9 +222,63 @@ async function run() {
     await r.keyboard.press("Escape");
     await r.locator(".dock-chats").click();
     await expect(r.locator(".reels")).toHaveCount(0);
-    await l.locator(".reel-more").click();
+    await l.locator(".current .reel-more").click();
     await l.locator(".reel-confirm").click();
+    await expect(l.locator(".reel:not(.reel-art)")).toHaveCount(0, { timeout });
     await expect(l.locator(".reel-art")).toHaveCount(2, { timeout });
+    await l.locator(".dock-chats").click();
+    await expect(l.locator(".search")).toBeVisible();
+    stage = "phone-book";
+    const openBook = async () => {
+      await l.locator(".selfname").click();
+      await l.locator(".edit-contacts").click();
+      await l.locator(".phone-book").click();
+    };
+    await openBook();
+    await l.locator(".phone-tools input[type=file]").setInputFiles({
+      name: "contacts.vcf",
+      mimeType: "text/vcard",
+      buffer: Buffer.from(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Саша\r\nTEL;TYPE=CELL:+12025550129\r\nEND:VCARD\r\n",
+      ),
+    });
+    await l.locator(".phone-entries input[type=checkbox]").first().check();
+    const savedBook = l.waitForRequest(
+      (req) =>
+        req.url().endsWith("/contacts/phone-book") && req.method() === "POST",
+    );
+    await l.locator(".save-phones").click();
+    const encryptedBook = (await savedBook).postDataJSON().armor;
+    assert.ok(
+      encryptedBook.startsWith("-----BEGIN PGP MESSAGE-----") &&
+        !encryptedBook.includes("12025550129") &&
+        !encryptedBook.includes("Саша"),
+    );
+    await expect(l.locator(".phone-list strong")).toHaveText("Саша");
+    await l.keyboard.press("Escape");
+    await openBook();
+    await expect(l.locator(".phone-list a")).toHaveText("+12025550129");
+    await l.keyboard.press("Escape");
+    stage = "channel-video";
+    const channelId = await l.evaluate(async () => {
+      const { api } = await import("/transport.js");
+      return (await api("rooms", { kind: "channel", title: "Город" })).id;
+    });
+    await l.locator(".dock-feed").click();
+    await l.locator(".reel-add").click();
+    await l.locator(".publish-as").selectOption(channelId);
+    await l
+      .locator("dialog input[type=file]")
+      .setInputFiles("tests/fixtures/short.webm");
+    await l.locator(".publish").click();
+    await expect(l.locator(".current .reel-by strong")).toHaveText("Город", {
+      timeout,
+    });
+    await l.locator(".current .reel-by").click();
+    await expect(l.locator(".publisher-tile")).toHaveCount(1);
+    await l.locator(".visit-channel").click();
+    await expect(l.locator(".rooms .room-feed")).toBeAttached();
+    await l.keyboard.press("Escape");
     await l.locator(".dock-chats").click();
     await expect(l.locator(".search")).toBeVisible();
     stage = "frequency";

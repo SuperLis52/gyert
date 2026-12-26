@@ -270,3 +270,56 @@ img.avatar {
     animation: people-appear 0.23s ease-out;
   }
 }
+.phone-entries,
+.phone-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.phone-tools {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.phone-tools button {
+  flex: 1;
+}
+.phone-entries .phone-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--group);
+  min-height: 50px;
+  overflow-wrap: anywhere;
+  line-height: 1.28;
+}
+.phone-row > div {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.phone-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.phone-row .avatar {
+  width: 37px;
+  height: 37px;
+  flex: none;
+}
+.phone-row a {
+  font-size: 0.92rem;
+  color: var(--accent);
+}
+.phone-row .phone-remove {
+  color: var(--sub);
+  font-size: 0.82rem;
+  padding: 0 6px;
+  background: transparent;
+}

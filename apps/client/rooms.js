@@ -4,7 +4,7 @@ const info =
   "Публикации и @имя автора видны всем пользователям Gyert. Сервер хранит текст без сквозного шифрования.";
 const label = (kind) => (kind === "group" ? "Группа" : "Канал");
 
-export function rooms({ dialog, request }) {
+export function rooms({ dialog, request, channel }) {
   const screen = div("rooms");
   dialog.replaceChildren(screen);
   if (!dialog.open) dialog.showModal();
@@ -299,5 +299,6 @@ export function rooms({ dialog, request }) {
     }
     poll();
   }
-  list();
+  if (channel) view(channel);
+  else list();
 }

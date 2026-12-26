@@ -292,3 +292,46 @@ export async function decryptFile(me, to, msg, body) {
     throw Error();
   return data;
 }
+
+// Separate signed payload type from portraits and messages. Open only with
+// this account's own verified key and bound the whole decrypted book.
+export async function protectBook(me, entries) {
+  const text = JSON.stringify(["gyert-phone-book-1", me.id, entries]);
+  if (entries.length > 500 || new TextEncoder().encode(text).length > 90000)
+    throw Object.assign(Error(), { status: 413 });
+  return pgp.encrypt({
+    message: await pgp.createMessage({ text }),
+    encryptionKeys: me.pub,
+    signingKeys: me.secret,
+  });
+}
+export async function readBook(me, armor) {
+  const { data, signatures } = await pgp.decrypt({
+    message: await pgp.readMessage({ armoredMessage: armor }),
+    decryptionKeys: me.secret,
+    verificationKeys: me.pub,
+    expectSigned: true,
+    config: { maxDecompressedMessageSize: 91000 },
+  });
+  if (signatures.length !== 1) throw Error();
+  await signatures[0].verified;
+  const [type, owner, entries] = JSON.parse(data);
+  if (
+    type !== "gyert-phone-book-1" ||
+    owner !== me.id ||
+    !Array.isArray(entries) ||
+    entries.length > 500 ||
+    !entries.every(
+      (e) =>
+        Array.isArray(e) &&
+        e.length === 2 &&
+        typeof e[0] === "string" &&
+        /^\+?[0-9]{5,18}$/.test(e[0]) &&
+        typeof e[1] === "string" &&
+        e[1].length <= 80 &&
+        !/[\p{Cc}\p{Bidi_Control}]/u.test(e[1]),
+    )
+  )
+    throw Error();
+  return entries;
+}

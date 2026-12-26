@@ -1,3 +1,4 @@
+import { parseCards, phoneBook } from "./phonebook.js";
 import { t, errorText } from "./ru.js";
 import { el, div, text, avatar, button, icon, copy } from "./ui.js";
 import { makePortrait } from "./media.js";
@@ -64,23 +65,33 @@ export function createPeople({
       : avatar(p.alias || p.nickname || p.username);
   }
   function identity(p) {
+    const info = text(
+      "small",
+      "Основатель и разработчик Gyert",
+      "developer-info",
+    );
+    info.hidden = true;
+    const badge = button(
+      "",
+      () => {
+        info.hidden = !info.hidden;
+        badge.setAttribute("aria-expanded", String(!info.hidden));
+      },
+      "developer-mark",
+    );
+    badge.setAttribute("aria-label", "О знаке Gyert");
+    badge.setAttribute("aria-expanded", "false");
+    badge.append(
+      el("img", { src: "/mark.svg", alt: "", width: 24, height: 24 }),
+    );
+    const dev = p.username === "dev";
     return div(
       "profile-heading",
       face(p),
       div(
         "profile-name",
-        text("strong", name(p)),
-        p.username === "dev"
-          ? el(
-              "span",
-              {
-                className: "developer-mark",
-                title: "Основатель и разработчик Gyert",
-              },
-              el("img", { src: "/mark.svg", alt: "", width: 19, height: 19 }),
-              "Основатель",
-            )
-          : null,
+        div("identity-line", text("strong", name(p)), dev ? badge : null),
+        dev ? info : null,
         p.alias || p.nickname ? text("small", "@" + p.username) : null,
       ),
       p.bio ? text("p", p.bio) : null,
@@ -465,6 +476,22 @@ export function createPeople({
             ),
             shareName.node,
             el("label", {}, t.bio, bio),
+            p.username === "dev"
+              ? button(
+                  "Идея для описания",
+                  () => {
+                    if (
+                      !bio.value.trim() ||
+                      window.confirm("Заменить черновик описания?")
+                    ) {
+                      bio.value =
+                        "Создаю Gyert. Люблю, когда расстояние между людьми — одно касание.";
+                      bio.focus();
+                    }
+                  },
+                  "secondary suggest-bio",
+                )
+              : null,
           ]),
       save,
     );
@@ -749,6 +776,11 @@ export function createPeople({
       settings,
       input,
       button(t.addPeople, () => add(), "secondary import-names"),
+      button(
+        "Телефонная книга",
+        () => phoneBook({ view, back: contacts, me, request }),
+        "secondary phone-book",
+      ),
       typeof message === "string" && message ? text("p", message) : null,
       list,
     );
@@ -818,7 +850,16 @@ export function createPeople({
       picker.value = "";
       try {
         if (file.size > 1024 * 1024) throw Error();
-        const names = parseNames(await file.text());
+        const raw = await file.text();
+        if (!input.isConnected || !dialog.open) return;
+        const names = parseNames(raw);
+        if (!names.length) {
+          const cards = parseCards(raw);
+          if (cards.size) {
+            phoneBook({ view, back: contacts, me, request, initial: cards });
+            return;
+          }
+        }
         if (!names.length || names.length > 30) {
           problem.textContent = t.missingNames;
           return;
@@ -880,6 +921,8 @@ export function createPeople({
     find,
     mine,
     dashboard,
+    identity,
+    openPeer,
     contacts,
     person,
     incoming,

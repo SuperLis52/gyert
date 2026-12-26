@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
  <defs>
-  <radialGradient id="night" cx=".2" cy=".1" r="1.1"><stop stop-color="#153550"/><stop offset=".62" stop-color="#030c1a"/><stop offset="1" stop-color="#00040d"/></radialGradient>
   <linearGradient id="ice" x1="0" x2=".8" y1=".1" y2="1">
    <stop stop-color="#fff"/><stop offset=".18" stop-color="#98faff"/><stop offset=".37" stop-color="#16caff"/><stop offset=".49" stop-color="#1186e6"/><stop offset=".57" stop-color="#aeefff"/><stop offset=".72" stop-color="#3acbff"/><stop offset=".94" stop-color="#0070cb"/><stop offset="1" stop-color="#7afaff"/>
   </linearGradient>
@@ -13,7 +12,6 @@
  M628 752 Q684 634 856 634 C911 634 911 718 856 718 Q767 718 737 773 H707 V850 C707 889 655 889 655 850 V773 H633 Q619 773 628 752 Z
  M895 817 A65 65 0 1 1 765 817 A65 65 0 1 1 895 817 Z"/>
  </defs>
- <rect width="1024" height="1024" rx="226" fill="url(#night)"/>
  <g transform="translate(-12 5)" stroke-linejoin="round">
   <use href="#letters" fill="none" stroke="#009aff" stroke-width="24" opacity=".14"/>
   <use href="#letters" fill="url(#ice)" stroke="url(#rim)" stroke-width="7"/>
