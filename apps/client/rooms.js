@@ -156,6 +156,22 @@ export function rooms({ dialog, request, channel }) {
   function view(id) {
     const path = "rooms/" + id;
     const feed = div("room-feed");
+    const pin = el("details", { className: "room-pin", hidden: true });
+    const search = el("input", {
+      type: "search",
+      placeholder: "Поиск по публикациям",
+      maxLength: 128,
+      ariaLabel: "Поиск по публикациям",
+    });
+    let timer;
+    search.oninput = () => {
+      clearTimeout(timer);
+      revision++;
+      before = stamp = "";
+      timer = setTimeout(() => {
+        if (current(feed)) refresh(true).catch(fail);
+      }, 350);
+    };
     const controls = div("room-controls");
     const subtitle = text("small", "Загрузка…");
     const composer = div("room-controls");
@@ -185,7 +201,7 @@ export function rooms({ dialog, request, channel }) {
           input.value = "";
           input.oninput();
         }
-        before = "";
+        search.value = before = "";
         await refresh(true);
       },
       "primary",
@@ -218,11 +234,49 @@ export function rooms({ dialog, request, channel }) {
       }
       if (room.mine || p.mine) moderate("Удалить", "remove");
       if (!p.mine) moderate("Пожаловаться и скрыть", "report");
-      return div("room-post", tools, text("p", p.body));
+      if (room.mine)
+        tools.append(
+          action(
+            p.pinned ? "Открепить" : "Закрепить",
+            async () => {
+              await request(path, {
+                action: "pin",
+                id: p.id,
+                enabled: !p.pinned,
+              });
+              await refresh();
+            },
+            "room-link",
+          ),
+        );
+      const reactions = div("room-reactions");
+      for (const emoji of ["❤️", "👍", "🔥", "😂", "👏", "😮"]) {
+        const flag = p.reactions?.find((row) => row.emoji === emoji);
+        if (!flag && !room.joined) continue;
+        const btn = action(
+          emoji + (flag ? " " + flag.total : ""),
+          async () => {
+            await request(path, {
+              action: "react",
+              id: p.id,
+              emoji: flag?.mine ? null : emoji,
+            });
+            await refresh();
+          },
+          "room-reaction",
+        );
+        btn.disabled = !room.joined;
+        btn.setAttribute("aria-pressed", String(Boolean(flag?.mine)));
+        reactions.append(btn);
+      }
+      return div("room-post", tools, text("p", p.body), reactions);
     }
     async function refresh(scroll = false) {
       const n = ++revision;
-      const data = await request(path + (before ? "?before=" + before : ""));
+      const params = new URLSearchParams();
+      if (before) params.set("before", before);
+      if (search.value.trim()) params.set("q", search.value.trim());
+      const data = await request(path + (params.size ? "?" + params : ""));
       if (!current(feed) || n !== revision) return;
       const group = data.kind === "group";
       screen.querySelector("h2").textContent = data.title;
@@ -236,6 +290,13 @@ export function rooms({ dialog, request, channel }) {
       const next = JSON.stringify(data);
       if (stamp === next) return;
       stamp = next;
+      pin.hidden = !data.pin;
+      if (data.pin)
+        pin.replaceChildren(
+          text("summary", "Закреплено · " + data.pin.body.slice(0, 60)),
+          text("p", data.pin.body),
+        );
+      else pin.replaceChildren();
       const bottom =
         scroll || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
       const offset = feed.scrollTop;
@@ -274,7 +335,13 @@ export function rooms({ dialog, request, channel }) {
         if (!composer.contains(input)) composer.replaceChildren(input, send);
       } else composer.replaceChildren();
       feed.replaceChildren(...data.posts.map((p) => post(p, data)));
-      if (!data.posts.length) feed.append(text("p", "Пока нет публикаций"));
+      if (!data.posts.length)
+        feed.append(
+          text(
+            "p",
+            search.value.trim() ? "Ничего не найдено" : "Пока нет публикаций",
+          ),
+        );
       feed.scrollTop = bottom ? feed.scrollHeight : offset;
     }
     show(
@@ -283,6 +350,8 @@ export function rooms({ dialog, request, channel }) {
       subtitle,
       text("small", info),
       controls,
+      search,
+      pin,
       feed,
       composer,
     );

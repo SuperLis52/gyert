@@ -26,6 +26,20 @@ export async function testRooms({ t, api, pool, a, b, c }) {
       assert.equal(data.posts.length, 1);
       assert.equal(data.members, 2);
       assert.equal(data.posts[0].body, publish.body);
+      const pin = { action: "pin", id, enabled: true };
+      const react = { action: "react", id, emoji: "🔥" };
+      await api(path, b.cookie, pin, 403);
+      await api(path, a.cookie, pin);
+      assert.equal((await view(c)).pin.body, publish.body);
+      await api(path, c.cookie, react, 403);
+      await api(path, b.cookie, react);
+      await api(path, b.cookie, react);
+      assert.equal((await view(b)).posts[0].reactions[0].total, 1);
+      assert.equal((await view(a)).posts[0].reactions[0].mine, false);
+      await api(path, b.cookie, { ...react, emoji: null });
+      assert.equal((await view(b)).posts[0].reactions, null);
+      const empty = await api(path + "?q=missing", b.cookie);
+      assert.deepEqual(empty.data.posts, []);
       assert.deepEqual(
         (await api(path + "?before=" + data.posts[0].seq, c.cookie)).data.posts,
         [],
@@ -33,9 +47,11 @@ export async function testRooms({ t, api, pool, a, b, c }) {
       await api(path, c.cookie, { action: "remove", id }, 404);
       await api(path, c.cookie, { action: "report", id });
       assert.deepEqual((await view(c)).posts, []);
+      assert.equal((await view(c)).pin, undefined);
       assert.equal((await view(a)).posts.length, 1);
       await api(path, a.cookie, { action: "remove", id });
       assert.deepEqual((await view(b)).posts, []);
+      assert.equal((await view(b)).pin, undefined);
       await api(path, b.cookie, { action: "leave" });
       await api(path, b.cookie, publish, 403);
       await pool.query("INSERT INTO blocks(actor,peer) VALUES($1,$2)", [
