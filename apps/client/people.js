@@ -19,7 +19,7 @@ export function parseNames(raw) {
     let value = line.trim();
     if (card) {
       if (
-        !/^(?:X-GYERT:|IMPP:gyert:|URL:https:\/\/gyert\.onrender\.com\/)/i.test(
+        !/^(?:X-GYERT:|IMPP:gyert:|URL:https:\/\/gyert\.(?:ru|onrender\.com)\/)/i.test(
           value,
         )
       )
@@ -28,7 +28,7 @@ export function parseNames(raw) {
     }
     for (const token of card ? [value] : value.split(/[\s,;]+/)) {
       const match =
-        /^(?:@?|https:\/\/gyert\.onrender\.com\/(?:u\/)?)(dev|nik|[a-z][a-z0-9]{4,31})$/i.exec(
+        /^(?:@?|https:\/\/gyert\.(?:ru|onrender\.com)\/(?:u\/)?)(dev|nik|[a-z][a-z0-9]{4,31})$/i.exec(
           token,
         );
       if (match) result.add(match[1].toLowerCase());
@@ -821,6 +821,7 @@ export function createPeople({
             ...audience,
             ["nobody", t.nobody],
           ]),
+          portraitAccess(),
           options("allow_messages", t.allowedFrom, audience),
           text("small", t.privacyNote),
           privacyControls(request),
@@ -858,6 +859,41 @@ export function createPeople({
         "primary save-profile",
       ),
     );
+  }
+  function portraitAccess(person) {
+    const node = div("portrait-access");
+    async function read() {
+      const rows = await request("profile/portraits");
+      const targets = person ? [person] : rows;
+      node.replaceChildren();
+      for (const row of targets) {
+        const viewer = row.viewer || row.id;
+        const enabled = rows.some((x) => x.viewer === viewer);
+        node.append(
+          action(
+            enabled
+              ? "Отозвать доступ к фото · @" + row.username
+              : "Показывать моё фото · @" + row.username,
+            async () => {
+              await request("profile/portraits", { viewer, enabled: !enabled });
+              await read();
+            },
+            "secondary",
+          ),
+        );
+      }
+      if (targets.length)
+        node.prepend(
+          text(
+            "small",
+            "Исключения для режима «Мои контакты». Видно только фото, без описания. Правила блокировки сохраняются.",
+          ),
+        );
+    }
+    read().catch(() => {
+      node.textContent = "Не удалось загрузить исключения для фото.";
+    });
+    return node;
   }
   function person(peer, verifyCallback) {
     const p = find(peer.id, peer.username);
@@ -898,6 +934,7 @@ export function createPeople({
             "primary",
           ),
       toggle,
+      self.visibility === "contacts" && !p.contact ? portraitAccess(p) : null,
       button(
         "Изменить контакт",
         () => edit(p, again),

@@ -166,6 +166,18 @@ export async function testProfiles({
     "visibility and messaging permission follow the profile owner's contacts",
     async () => {
       await save(a, a, undefined, 400);
+      const share = (enabled) =>
+        api("profile/portraits", a.cookie, { viewer: b.data.id, enabled });
+      await share(true);
+      assert.equal((await one(b, a)).avatar, photo);
+      assert.equal((await one(b, a)).bio, "");
+      assert.equal((await one(c, a)).avatar, null);
+      assert.equal((await list(b, "directory"))[0].avatar, photo);
+      await edit({ visibility: "nobody" });
+      assert.equal((await one(b, a)).avatar, null);
+      await edit({ visibility: "contacts" });
+      await share(false);
+      assert.equal((await one(b, a)).avatar, null);
       await save(b, a);
       assert.deepEqual(await one(b, a), {
         ...a.data,
