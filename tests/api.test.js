@@ -848,3 +848,32 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     },
   );
 });
+
+test("Gyert hosts enforce independent origins", async (t) => {
+  const app = await createApp(
+    {},
+    {
+      APP_ORIGIN: "https://gyert.onrender.com",
+      SESSION_SECRET: random(),
+      OWNER_SECRET: random(),
+      INVITE_ONLY: "false",
+    },
+  );
+  t.after(() => app.close());
+  for (const host of ["gyert.ru", "gyert.onrender.com"]) {
+    for (const source of [
+      "gyert.ru",
+      "gyert.onrender.com",
+      "gyert.ru.invalid",
+    ]) {
+      const res = await app.inject({
+        url: "/",
+        headers: { host, origin: "https://" + source },
+      });
+      assert.equal(res.statusCode, host === source ? 200 : 403);
+      assert.ok(
+        res.headers["content-security-policy"].includes("wss://" + host + ";"),
+      );
+    }
+  }
+});

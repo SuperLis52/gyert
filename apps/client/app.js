@@ -1007,9 +1007,12 @@ function messenger(user, me) {
     const id = ++searchId;
     found.replaceChildren();
     try {
-      const value = clean(search).replace("https://gyert.onrender.com/u/", ""),
+      const value = clean(search).replace(
+          /^https:\/\/gyert\.(?:onrender\.com|ru)\/u\//i,
+          "",
+        ),
         match =
-          /^(?:https:\/\/gyert\.onrender\.com\/)?id\/([1-9][0-9]{0,17})$/i.exec(
+          /^(?:https:\/\/gyert\.(?:onrender\.com|ru)\/)?id\/([1-9][0-9]{0,17})$/i.exec(
             value,
           );
       const peer = await request(

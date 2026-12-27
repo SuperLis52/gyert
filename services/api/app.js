@@ -41,11 +41,17 @@ export async function createApp(pool, env) {
   };
   app.addHook("preClose", async () => events.stop());
   app.addHook("onRequest", async (r, reply) => {
+    const host =
+      settings.origin === "https://gyert.onrender.com" &&
+      r.headers.host === "gyert.ru"
+        ? "gyert.ru"
+        : settings.host;
+    const origin = "https://" + host;
     reply.headers({
       "Cache-Control": "no-store",
       "Content-Security-Policy":
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; media-src 'self' blob:; connect-src 'self' wss://" +
-        settings.host +
+        host +
         "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
@@ -53,12 +59,11 @@ export async function createApp(pool, env) {
       "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
     });
     if (["/healthz", "/readyz"].includes(r.url)) return;
-    check(r.headers.host === settings.host, 403);
+    check(r.headers.host === host, 403);
     deps.limit("ip:" + r.ip, 900);
-    if (r.headers.origin !== undefined)
-      check(r.headers.origin === settings.origin, 403);
+    if (r.headers.origin !== undefined) check(r.headers.origin === origin, 403);
     if (r.headers.upgrade || !["GET", "HEAD"].includes(r.method)) {
-      check(r.headers.origin === settings.origin, 403);
+      check(r.headers.origin === origin, 403);
       if (!r.headers.upgrade)
         check(
           r.headers["x-gyert"] === "1" &&
