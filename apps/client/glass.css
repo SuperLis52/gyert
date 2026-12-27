@@ -1511,6 +1511,8 @@ dialog.choice-menu[open] {
 }
 /* Profile, sharing and conversation controls */
 dialog[open]:has(.settings-heading) {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   background: var(--surface);
   gap: 14px;
 }
@@ -1519,6 +1521,7 @@ dialog:has(.settings-heading) > [hidden] {
   display: none !important;
 }
 .settings-search {
+  width: 100%;
   border-radius: 16px;
   background: var(--group);
   border: 0;

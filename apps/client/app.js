@@ -926,12 +926,22 @@ function messenger(user, me) {
         text("h2", "Профиль", "settings-heading"),
         icon("close", () => dialog.close()),
       ),
-      el("input", {
-        type: "search",
-        className: "settings-search",
-        placeholder: "Поиск по настройкам",
-        ariaLabel: "Поиск по настройкам",
-      }),
+      el(
+        "form",
+        {
+          role: "search",
+          autocomplete: "off",
+          onsubmit: (event) => event.preventDefault(),
+        },
+        el("input", {
+          type: "search",
+          name: "settings-filter",
+          autocomplete: "off",
+          className: "settings-search",
+          placeholder: "Поиск по настройкам",
+          ariaLabel: "Поиск по настройкам",
+        }),
+      ),
       people.dashboard(),
       el(
         "label",
@@ -1127,22 +1137,36 @@ function messenger(user, me) {
     );
     menu.after(appearance);
     const filter = dialog.querySelector(".settings-search");
-    const noMatches = text("small", "Ничего не найдено");
-    noMatches.hidden = true;
-    filter.after(noMatches);
+    const reset = button(
+      "Показать все настройки",
+      () => {
+        filter.value = "";
+        filter.oninput();
+        dialog.scrollTop = 0;
+        filter.focus();
+      },
+      "secondary",
+    );
+    reset.hidden = true;
+    filter.parentElement.after(reset);
     filter.oninput = () => {
       const q = filter.value.trim().toLowerCase();
-      let count = 0;
-      for (const row of dialog.querySelectorAll(
-        ".people-link,.account-group,.preview-toggle",
-      )) {
-        row.hidden = !(row.querySelector("summary") || row).textContent
+      const rows = Array.from(
+        dialog.querySelectorAll(".people-link,.account-group,.preview-toggle"),
+      );
+      const matches = rows.filter((row) =>
+        (row.querySelector("summary") || row).textContent
           .toLowerCase()
-          .includes(q);
-        if (!row.hidden) count++;
-      }
-      menu.querySelector(".profile-summary").hidden = Boolean(q);
-      noMatches.hidden = count > 0;
+          .includes(q),
+      );
+      // A saved login may be autofilled here. Never leave an empty profile.
+      const filtering = Boolean(q && matches.length);
+      for (const row of rows) row.hidden = filtering && !matches.includes(row);
+      menu.querySelector(".profile-summary").hidden = filtering;
+      reset.hidden = !q;
+      reset.textContent = filtering
+        ? "Показать все настройки"
+        : "Совпадений нет · Очистить поиск";
     };
     dialog.onclose = () => {
       dialog.querySelectorAll('input[type="password"]').forEach((input) => {

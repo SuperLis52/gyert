@@ -579,7 +579,10 @@ async function run() {
     await left.keyboard.press("Escape");
     await left.locator(".settings-search").fill("Папки");
     await expect(left.locator(".edit-profile")).toBeHidden();
-    await left.locator(".settings-search").fill("");
+    await left.locator(".settings-search").fill("dev");
+    await expect(left.locator(".edit-profile")).toBeVisible();
+    await left.getByText("Совпадений нет · Очистить поиск").click();
+    await expect(left.locator(".settings-search")).toHaveValue("");
   }
   stage = "profile-photo";
   const picture = {
