@@ -1366,16 +1366,6 @@ dialog.choice-menu[open] {
   content: "✓";
   float: right;
 }
-dialog.ai-log {
-  width: min(540px, 94vw);
-  height: 85dvh;
-  background: var(--surface);
-  gap: 10px;
-}
-.ai-sheet .top {
-  background: transparent;
-  padding: 0;
-}
 .ai-log {
   flex: 1 1 auto !important;
   overflow-y: auto;
@@ -1513,4 +1503,9 @@ dialog.ai-log {
     border-radius: 36px;
     backdrop-filter: blur(32px) saturate(155%);
   }
+}
+
+.ai-caption {
+  color: var(--sub);
+  font-size: 0.9rem;
 }

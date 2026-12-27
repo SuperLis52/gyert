@@ -953,7 +953,7 @@ function messenger(user, me) {
       div(
         "summary",
         text("strong", "GyertAI"),
-        text("span", "Ассистент", "snippet"),
+        text("span", "Ассистент", "ai-caption"),
       ),
     );
     list.replaceChildren(
