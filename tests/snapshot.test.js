@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -425,6 +426,49 @@ test("number transfer pins identities, rolls back failures and preserves histori
       },
       payload: { email, code },
     });
+    const { identity, syncSalt, deriveSync, syncEnvelope, forget, restore } =
+      await import("../apps/client/vault.js");
+    const id = login.json().id;
+    let cookie = login.headers["set-cookie"].split(";")[0];
+    const request = async (path, payload, status = 200) => {
+      const response = await app.inject({
+        method: payload ? "POST" : "GET",
+        url: "/api/v1/" + path,
+        headers: { host: "alpha.invalid", origin, "x-gyert": "1", cookie },
+        payload,
+      });
+      assert.equal(response.statusCode, status, path);
+      return response.json();
+    };
+    const salt = syncSalt();
+    const keys = await deriveSync(body.password, salt);
+    const first = await identity(id, request, async (fresh) => {
+      const data = {
+        publicKey: fresh.pub.armor(),
+        password: body.password,
+        salt,
+        credential: keys.credential,
+        armor: await syncEnvelope(fresh, keys.wrap),
+      };
+      await request("key/sync", { ...data, armor: "invalid" }, 400);
+      assert.equal((await request("key")).armor, null);
+      await request("key/sync", data);
+    });
+    await forget(id);
+    const method = await post("method", { username: "nik" });
+    const second = await deriveSync(body.password, method.json().salt);
+    const newLogin = await post("login", {
+      username: "nik",
+      password: second.credential,
+    });
+    assert.equal(newLogin.statusCode, 200);
+    cookie = newLogin.headers["set-cookie"].split(";")[0];
+    const copy = await request("key/sync");
+    await restore(id, request, copy.armor, second.wrap);
+    assert.equal(
+      (await identity(id, request)).pub.getFingerprint(),
+      first.pub.getFingerprint(),
+    );
     assert.equal(result.statusCode, 200);
     assert.equal(
       (await pool.query("SELECT * FROM pending_email")).rows.length,

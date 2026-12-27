@@ -1,4 +1,4 @@
-import { validatedBackup } from "./keys.js";
+import { publishKey, validatedBackup } from "./keys.js";
 import { removeProfiles } from "./profiles.js";
 import argon from "argon2";
 import { transaction } from "./db.js";
@@ -287,7 +287,9 @@ export function auth(
     const { password, credential, salt, armor } = r.body ?? {};
     checkSalt(salt);
     check(validPassword(password) && validPassword(credential));
-    const encrypted = await validatedBackup(pool, id, armor);
+    const initial = r.body?.publicKey;
+    const existing =
+      initial === undefined ? await validatedBackup(pool, id, armor) : null;
     const { rows } = await pool.query(
       "SELECT i.password_hash,k.salt FROM identities i LEFT JOIN key_sync k ON k.user_id=i.user_id WHERE i.user_id=$1",
       [id],
@@ -304,6 +306,8 @@ export function auth(
     });
     return transaction(pool, async (c) => {
       check((await lockSession(c, r)) === prior.password_hash, 409);
+      if (initial !== undefined) await publishKey(c, id, initial);
+      const encrypted = existing ?? (await validatedBackup(c, id, armor));
       if (replacement)
         await c.query(
           "UPDATE identities SET password_hash=$2 WHERE user_id=$1",
