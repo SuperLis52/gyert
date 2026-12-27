@@ -1528,17 +1528,17 @@ dialog:has(.settings-heading) > [hidden] {
   min-height: 42px;
   padding: 10px 16px;
 }
-.people-menu .shortcut:nth-child(3) {
+.people-menu .shortcut:nth-child(2) {
   border-radius: 19px 19px 0 0;
 }
-.people-menu .shortcut:nth-child(4) svg {
+.people-menu .shortcut:nth-child(3) svg {
   background: #a05de2;
 }
-.people-menu .shortcut:nth-child(5) {
+.people-menu .shortcut:nth-child(4) {
   border-radius: 0 0 19px 19px;
   margin-bottom: 16px;
 }
-.people-menu .shortcut:nth-child(5) svg {
+.people-menu .shortcut:nth-child(4) svg {
   background: #19ad76;
 }
 .profile-summary .avatar {
@@ -1873,24 +1873,4 @@ dialog[open]:has(.emoji-palette) {
 }
 .mail-fields small:empty {
   display: none;
-}
-
-.profile-mail {
-  margin-bottom: 14px;
-}
-.profile-mail .mail-action {
-  width: 100%;
-  min-height: 44px;
-  scroll-margin-top: 72px;
-}
-.profile-mail .mail-content:not([hidden]) {
-  padding: 14px;
-  background: var(--group);
-  border-radius: 16px;
-  margin-top: 8px;
-  overflow-wrap: anywhere;
-}
-.profile-mail input {
-  width: 100%;
-  min-width: 0;
 }

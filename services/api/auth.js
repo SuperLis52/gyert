@@ -251,12 +251,7 @@ export function auth(
       "SELECT address, true AS verified FROM verified_email WHERE user_id=$1 UNION ALL SELECT address,false AS verified FROM pending_email WHERE user_id=$1",
       [r.user.id],
     );
-    return (
-      result.rows[0] ?? {
-        verified: false,
-        address: r.user.username === "dev" ? settings.founderEmail : undefined,
-      }
-    );
+    return result.rows[0] ?? { verified: false };
   });
   app.post("/api/v1/account/email", secured, async (r) => {
     check(["dev", "nik"].includes(r.user.username), 403);
