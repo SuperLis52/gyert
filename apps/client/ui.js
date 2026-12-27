@@ -1,6 +1,7 @@
 import { t } from "./ru.js";
 // Static paths only. User input is always inserted as text nodes.
 const glyphs = {
+  ai: "M11 3 14 10 21 13 14 16 11 23 8 16 1 13 8 10Z M19 2v6m-3-3h6",
   feed: "M3 9h18v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM3 9V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v3M7 3l3 6m4-6 3 6m-7 3 5 3-5 3z",
   heart: "M12 21 3.8 13A5.8 5.8 0 1 1 12 4.9 5.8 5.8 0 1 1 20.2 13Z",
   plus: "M12 5v14M5 12h14",
@@ -44,6 +45,20 @@ const glyphs = {
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children.filter((c) => c !== null && c !== undefined));
+  if (tag === "select") {
+    node.onmousedown = (e) => {
+      if (e.button === 0) {
+        e.preventDefault();
+        openChoice(node);
+      }
+    };
+    node.onkeydown = (e) => {
+      if (["Enter", " ", "ArrowUp", "ArrowDown"].includes(e.key)) {
+        e.preventDefault();
+        openChoice(node);
+      }
+    };
+  }
   return node;
 }
 export const div = (className, ...kids) => el("div", { className }, ...kids);
@@ -151,4 +166,132 @@ export function bubble(m, user, reply, quote) {
       text("small", clock(m.created_at) + (mine ? " · " + t.accepted : "")),
     ),
   );
+}
+export function assistantChat(root, request) {
+  const log = div("ai-log");
+  const entries = [];
+  const input = el("textarea", {
+    rows: 2,
+    placeholder: "Напиши GyertAI",
+    maxLength: 3000,
+  });
+  const send = button(
+    "Отправить",
+    async () => {
+      const value = input.value.trim();
+      if (!value || send.disabled) return;
+      send.disabled = true;
+      input.value = "";
+      const wait = text("p", "Думаю…");
+      log.append(text("p", value, "ai-own"), wait);
+      log.scrollTop = log.scrollHeight;
+      try {
+        const recent = entries
+          .slice(-8)
+          .map((x) => ({ ...x, content: x.content.slice(0, 800) }));
+        const data = await request("assistant", { text: value, recent });
+        entries.push(
+          { role: "user", content: value },
+          { role: "assistant", content: data.reply },
+        );
+        wait.textContent = data.reply;
+        wait.after(
+          button(
+            "Скопировать",
+            async (e) => {
+              const b = e.currentTarget;
+              try {
+                await navigator.clipboard.writeText(data.reply);
+                b.textContent = "Скопировано";
+              } catch {
+                b.textContent = "Выдели текст ответа";
+              }
+            },
+            "ai-copy",
+          ),
+        );
+      } catch (e) {
+        wait.textContent =
+          e.status === 429
+            ? "Лимит запросов. Попробуй позже."
+            : "GyertAI недоступен. Повтори отправку.";
+        if (!input.value) input.value = value;
+      } finally {
+        send.disabled = false;
+        wait.scrollIntoView({ block: "nearest" });
+      }
+    },
+    "primary",
+  );
+  const sheet = el(
+    "dialog",
+    { className: "ai-sheet" },
+    div(
+      "top",
+      mark(),
+      text("h2", "GyertAI"),
+      icon("close", () => sheet.close(), "icon", "Закрыть"),
+    ),
+    text(
+      "small",
+      "Временный чат. GyertAI получит твой запрос и последние реплики этого чата. Не отправляй пароли и личные данные.",
+    ),
+    log,
+    input,
+    send,
+    button(
+      "Очистить чат",
+      () => {
+        if (!send.disabled) {
+          entries.length = 0;
+          log.replaceChildren();
+          input.value = "";
+        }
+      },
+      "secondary",
+    ),
+  );
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send.click();
+    }
+  };
+  sheet.onclose = () => sheet.remove();
+  return () => {
+    root.append(sheet);
+    sheet.showModal();
+  };
+}
+function openChoice(select) {
+  if (select.disabled || !select.isConnected) return;
+  const popup = el("dialog", {
+    className: "choice-menu",
+    ariaLabel: select.ariaLabel || "Выбор",
+  });
+  for (const option of select.options) {
+    const item = button(
+      option.label,
+      () => {
+        select.value = option.value;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        popup.close();
+      },
+      "choice-item",
+    );
+    item.disabled = option.disabled;
+    item.setAttribute("aria-pressed", String(option.selected));
+    popup.append(item);
+  }
+  popup.onclick = (e) => {
+    if (e.target === popup) popup.close();
+  };
+  popup.onclose = () => {
+    popup.remove();
+    select.focus();
+  };
+  select.closest("main")?.append(popup);
+  popup.showModal();
+  popup.querySelector('[aria-pressed="true"]')?.focus();
 }

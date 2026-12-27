@@ -21,6 +21,7 @@ const lifetime = 7 * 86400;
 export function auth(
   app,
   { pool, settings, limit, passwordWork, events, dummy },
+  confirmEmail,
 ) {
   const { digest, authorize } = settings;
   const sessionKey = (r) => digest("session", r.cookies[cookie] ?? "");
@@ -123,6 +124,7 @@ export function auth(
       check(r.body.acceptTerms === true);
       limit("signup:" + r.ip, 6);
       limit("signup-global", 60);
+      const email = confirmEmail(r.body);
       const hash = await passwordWork(() =>
         argon.hash(password, passwordOptions),
       );
@@ -136,6 +138,13 @@ export function auth(
           rows[0].id,
           hash,
         ]);
+        if (email) {
+          const saved = await c.query(
+            "INSERT INTO verified_email VALUES($1,$2) ON CONFLICT DO NOTHING",
+            [rows[0].id, email],
+          );
+          check(saved.rowCount, 409);
+        }
         return rows[0];
       });
     }

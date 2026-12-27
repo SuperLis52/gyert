@@ -1,3 +1,5 @@
+import { emailCodes } from "./email.js";
+import { assistant } from "./assistant.js";
 import { feed } from "./feed.js";
 import { frequency } from "./frequency.js";
 import { expiry } from "./expiry.js";
@@ -81,8 +83,9 @@ export async function createApp(pool, env) {
     const ok = await ready(pool).catch(() => false);
     return reply.code(ok ? 200 : 503).send({ ok });
   });
-  const secured = auth(app, deps);
+  const secured = auth(app, deps, emailCodes(app, env, deps));
   dialogs(app, deps, secured);
+  assistant(app, deps, secured);
   keys(app, deps, secured);
   calls(app, deps, secured, env);
   rooms(app, deps, secured);

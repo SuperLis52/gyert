@@ -8,8 +8,12 @@ import { avatar } from "./profiles.js";
 const mutual = `SELECT u.id,u.username FROM contacts a JOIN contacts b ON b.owner=a.peer AND b.peer=a.owner
  JOIN users u ON u.id=a.peer JOIN identities i ON i.user_id=u.id
  WHERE a.owner=$1 AND NOT EXISTS (SELECT FROM blocks WHERE actor=$1 AND peer=u.id OR actor=u.id AND peer=$1)`;
+const direct = `SELECT u.id,u.username FROM members m JOIN users u ON u.id=m.peer_id JOIN identities i ON i.user_id=u.id
+ WHERE m.user_id=$1 AND NOT EXISTS(SELECT FROM blocks WHERE actor=$1 AND peer=u.id OR actor=u.id AND peer=$1)
+ AND EXISTS(SELECT FROM visible_messages WHERE dialog_id=m.dialog_id AND sender_id=m.user_id AND NOT deleted)
+ AND EXISTS(SELECT FROM visible_messages WHERE dialog_id=m.dialog_id AND sender_id=m.peer_id AND NOT deleted)`;
 const access = `FROM stories s LEFT JOIN story_audience v ON v.story=s.id AND v.viewer=$1
- WHERE s.expires_at>now() AND (s.author=$1 OR (v.viewer=$1 AND s.author IN(SELECT id FROM (${mutual}) mutual)))`;
+ WHERE s.expires_at>now() AND (s.author=$1 OR (v.viewer=$1 AND ((NOT v.direct AND s.author IN(SELECT id FROM (${mutual}) mutual)) OR (v.direct AND s.author IN(SELECT id FROM (${direct}) pair)))))`;
 export function stories(
   app,
   { pool, events, limit },
@@ -26,7 +30,10 @@ export function stories(
   app.get(root + "/audience", secured, async (r) => {
     limit("story-contacts:" + r.user.id, 20);
     return (
-      await pool.query(mutual + " ORDER BY u.username LIMIT 500", [r.user.id])
+      await pool.query(
+        `SELECT id,username,bool_and(d) AS direct FROM (SELECT *,false d FROM (${mutual}) m UNION ALL SELECT *,true d FROM (${direct}) pair) choices GROUP BY id,username ORDER BY direct,username LIMIT 500`,
+        [r.user.id],
+      )
     ).rows;
   });
   app.post(root, upload, async (r) => {
@@ -57,7 +64,21 @@ export function stories(
         owner,
         viewers,
       ]);
-      check(eligible.rows.length === viewers.length, 403);
+      const extra = viewers.filter(
+        (id) => !eligible.rows.some((row) => row.id === id),
+      );
+      if (extra.length) {
+        check(
+          Array.isArray(body.direct) &&
+            extra.every((id) => body.direct.includes(id)),
+          403,
+        );
+        check(
+          (await c.query(direct + " AND u.id=ANY($2::uuid[])", [owner, extra]))
+            .rows.length === extra.length,
+          403,
+        );
+      }
       await c.query("DELETE FROM stories WHERE expires_at<=now()");
       const existing = await c.query(
         "SELECT id,nonce FROM stories WHERE author=$1",
@@ -74,8 +95,8 @@ export function stories(
         [owner, nonce, caption, media, mime, hours],
       );
       await c.query(
-        "INSERT INTO story_audience(story,viewer) SELECT $1,unnest($2::uuid[])",
-        [row.id, viewers],
+        "INSERT INTO story_audience(story,viewer,direct) SELECT $1,id,id=ANY($3::uuid[]) FROM unnest($2::uuid[]) AS v(id)",
+        [row.id, viewers, extra],
       );
       return { ...row, created: true };
     });

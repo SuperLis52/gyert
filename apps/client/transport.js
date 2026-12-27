@@ -16,7 +16,8 @@ export async function api(
     signal: AbortSignal.timeout(
       path.includes("/attachments") ||
         path.startsWith("feed") ||
-        path.startsWith("stories")
+        path.startsWith("stories") ||
+        path === "assistant"
         ? 90000
         : 20000,
     ),

@@ -871,11 +871,11 @@ gyert-clip.listening {
   }
 }
 
-/* A single glass rail with three stable tap targets. */
+/* A single glass rail with four stable tap targets. */
 aside .dock {
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
   margin: 8px 12px max(10px, env(safe-area-inset-bottom));
   padding: 5px;
@@ -892,7 +892,7 @@ aside .dock {
   content: "";
   position: absolute;
   inset: 5px auto 5px 5px;
-  width: calc((100% - 10px) / 3);
+  width: calc((100% - 10px) / 4);
   background: var(--tint);
   box-shadow: inset 0 1px var(--rim);
   border-radius: 29px;
@@ -906,6 +906,9 @@ aside .dock {
 }
 .dock:has(.selfname:active):before,
 .shell:has(dialog[open] :is(.settings-heading, .contact-search)) .dock:before {
+  transform: translateX(300%);
+}
+.shell:has(.ai-sheet[open]) .dock:before {
   transform: translateX(200%);
 }
 .dock .dock-tab {
@@ -1336,4 +1339,71 @@ dialog:has(.quick-react) .custom-react {
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
+}
+dialog.choice-menu[open] {
+  width: min(310px, 90vw);
+  border-radius: 26px;
+  padding: 8px;
+  gap: 3px;
+  background: var(--surface);
+  max-height: 70dvh;
+  overflow: auto;
+}
+.choice-item {
+  min-height: 48px;
+  text-align: left;
+  border-radius: 19px;
+  padding: 10px 18px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.choice-item:hover,
+.choice-item[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.choice-item[aria-pressed="true"]:after {
+  content: "✓";
+  float: right;
+}
+dialog.ai-sheet[open] {
+  width: min(540px, 94vw);
+  height: 85dvh;
+  background: var(--surface);
+  gap: 10px;
+}
+.ai-sheet .top {
+  background: transparent;
+  padding: 0;
+}
+.ai-log {
+  flex: 1 1 auto !important;
+  overflow-y: auto;
+  min-height: 80px;
+}
+.ai-log p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--tint);
+  padding: 12px 15px;
+  border-radius: 20px 20px 20px 5px;
+  margin: 9px 24px 4px 0;
+}
+.ai-log .ai-own {
+  background: #1665c5;
+  color: white;
+  border-radius: 20px 20px 5px 20px;
+  margin: 9px 0 4px 24px;
+}
+.ai-copy {
+  color: var(--accent);
+  font-size: 0.84rem;
+  padding: 6px;
+}
+.story-recipients label[hidden] {
+  display: none;
+}
+.story-recipients .secondary {
+  width: 100%;
+  margin-bottom: 6px;
 }

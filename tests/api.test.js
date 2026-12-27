@@ -430,6 +430,15 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     );
     await assert.rejects(unseal(bob, { ...toAlice, pub: stranger.pub }, row));
     const copy = await backup(bob, password);
+    const route = "key/backup";
+    await api(route, b.cookie, { armor: bob.secret.armor() }, 400);
+    await api(route, a.cookie, { armor: copy }, 400);
+    await api(route, b.cookie, { armor: copy });
+    await api(route, b.cookie, { armor: copy }, 409);
+    assert.equal((await api(route, a.cookie)).data.armor, null);
+    assert.equal((await api(route, b.cookie)).data.armor, copy);
+    await api(route, b.cookie, {}, 200, {}, "DELETE");
+    assert.equal((await api(route, b.cookie)).data.armor, null);
     await forget(b.data.id);
     const request = async () => ({ armor: bob.pub.armor() });
     await assert.rejects(restore(b.data.id, request, copy, random()));

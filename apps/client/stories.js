@@ -144,7 +144,8 @@ export function createStories({ root, user, people, request }) {
       text("small", "Загружаем контакты…"),
     );
     const note = text("small", "", "error");
-    const selected = new Set();
+    const selected = new Set(),
+      direct = new Set();
     let media = {},
       publishing = false,
       loading = false,
@@ -170,6 +171,7 @@ export function createStories({ root, user, people, request }) {
             caption: caption.value,
             hours: Number(time.value),
             audience: [...selected],
+            direct: [...direct],
             ...media,
           });
           if (current(id)) close();
@@ -198,7 +200,7 @@ export function createStories({ root, user, people, request }) {
       recipients,
       text(
         "small",
-        "Только выбранные взаимные контакты. Истории доступны серверу. После окончания срока Gyert закроет доступ.",
+        "Только отмеченные люди. Можно выбрать собеседника вне контактов после взаимной переписки. Истории доступны серверу. После окончания срока Gyert закроет доступ.",
       ),
       submit,
       note,
@@ -257,7 +259,45 @@ export function createStories({ root, user, people, request }) {
             "Пока нет взаимных контактов. Добавьте друг друга в контакты через профиль.",
           ),
         );
+      if (rows.length) {
+        const all = button(
+          "Все взаимные контакты",
+          () => {
+            const boxes = [
+              ...recipients.querySelectorAll("input[type=checkbox]"),
+            ];
+            const value = !boxes
+              .filter((box) => !direct.has(box.value))
+              .every((box) => box.checked);
+            for (const box of boxes) {
+              box.checked = value && !direct.has(box.value);
+              if (box.checked) selected.add(box.value);
+              else selected.delete(box.value);
+            }
+            nonce = crypto.randomUUID();
+            update();
+            all.textContent = value
+              ? "Снять выделение"
+              : "Все взаимные контакты";
+          },
+          "secondary",
+        );
+        const count = rows.filter((x) => !x.direct).length;
+        if (count && count <= 100) recipients.append(all);
+        const filter = el("input", {
+          type: "search",
+          placeholder: "Найти по нику или @имени",
+        });
+        filter.oninput = () => {
+          for (const entry of recipients.querySelectorAll("label"))
+            entry.hidden = !entry.textContent
+              .toLowerCase()
+              .includes(filter.value.trim().toLowerCase());
+        };
+        if (rows.length > 4) recipients.append(filter);
+      }
       for (const row of rows) {
+        if (row.direct) direct.add(row.id);
         const box = el("input", { type: "checkbox", value: row.id });
         box.onchange = () => {
           if (box.checked && selected.size >= 100) {
@@ -278,9 +318,11 @@ export function createStories({ root, user, people, request }) {
             div(
               "",
               text("strong", people.name(person)),
-              person.nickname || person.alias
-                ? text("small", "@" + row.username)
-                : null,
+              row.direct
+                ? text("small", "Из чатов")
+                : person.nickname || person.alias
+                  ? text("small", "@" + row.username)
+                  : null,
             ),
             box,
           ),

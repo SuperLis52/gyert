@@ -917,7 +917,9 @@ async function run() {
     }
     await p.locator(".story-add").click();
     await p.locator(".story-sheet textarea").fill("Свет в окне 🌙");
-    await p.locator(".story-pick select").selectOption("6");
+    await p.locator(".story-pick select").click();
+    await p.locator(".choice-item").first().click();
+    await expect(p.locator(".story-pick select")).toHaveValue("6");
     await p
       .locator(".story-sheet input[type=file]")
       .setInputFiles("apps/client/gyert-192.png");

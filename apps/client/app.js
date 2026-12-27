@@ -1,3 +1,4 @@
+import { assistantChat } from "./ui.js";
 import { createStories } from "./stories.js";
 import { createFeed } from "./feed.js";
 import { organizer } from "./organizer.js";
@@ -84,6 +85,17 @@ function auth(register = false, kept = "", reason = "") {
     },
     register ? t.passHint : null,
   );
+  const email = el("input", {
+    type: "email",
+    autocomplete: "email",
+    placeholder: "Электронная почта",
+  });
+  const code = el("input", {
+    inputMode: "numeric",
+    autocomplete: "one-time-code",
+    placeholder: "Код из письма",
+    maxLength: 6,
+  });
   const agree = el("input", { type: "checkbox", required: true });
   const err = alert();
   err.textContent = reason;
@@ -117,6 +129,39 @@ function auth(register = false, kept = "", reason = "") {
     form,
     register ? text("p", t.unavailable, "subtle") : null,
   );
+  if (register)
+    api("auth/options")
+      .then((options) => {
+        if (!options.email) return;
+        const getCode = button(
+          "Получить код",
+          async () => {
+            if (!email.value || !email.reportValidity()) return;
+            getCode.disabled = true;
+            try {
+              await api("auth/code", { email: email.value });
+              err.textContent = "Проверь почту. Код действует 10 минут.";
+            } catch {
+              err.textContent =
+                "Не удалось отправить код. Проверь адрес и попробуй через минуту.";
+            } finally {
+              getCode.disabled = false;
+            }
+          },
+          "secondary",
+        );
+        err.before(
+          el(
+            "details",
+            {},
+            text("summary", "Подтвердить почту при регистрации"),
+            email,
+            getCode,
+            code,
+          ),
+        );
+      })
+      .catch(() => {});
   form.onsubmit = async (e) => {
     e.preventDefault();
     const value = clean(name.input);
@@ -135,10 +180,17 @@ function auth(register = false, kept = "", reason = "") {
         username: value,
         password: pass.input.value,
         ...(register ? { acceptTerms: agree.checked } : {}),
+        ...(register && email.value
+          ? { email: email.value, code: code.value }
+          : {}),
       });
       pass.input.value = "";
       chat(user);
     } catch (e) {
+      if (register && email.value && e.status === 403) {
+        err.textContent = "Проверь код или запроси новый.";
+        return;
+      }
       const target =
         { 400: name.err, 409: name.err, 401: pass.err, 403: err }[e.status] ??
         err;
@@ -156,6 +208,10 @@ async function chat(user) {
   try {
     me = await identity(user.id, request);
   } catch (e) {
+    const saved =
+      e.message === "restore"
+        ? await request("key/backup").catch(() => null)
+        : null;
     const file = el("input", { type: "file", accept: ".asc,.txt" });
     const pass = field("Пароль резервной копии", {
       type: "password",
@@ -166,9 +222,11 @@ async function chat(user) {
       text("h2", "Ключ переписки"),
       text(
         "p",
-        e.message === "restore"
-          ? "На этом устройстве нет ключа. В профиле на первом устройстве создайте резервную копию и выберите её здесь."
-          : "Ключ недоступен. Проверьте соединение и доступ браузера к хранилищу. Ключи не заменены.",
+        saved?.armor
+          ? "Защищённая копия загружена. Введи её пароль или выбери другой файл."
+          : e.message === "restore"
+            ? "На этом устройстве нет ключа. В профиле на первом устройстве создайте резервную копию и выберите её здесь."
+            : "Ключ недоступен. Проверьте соединение и доступ браузера к хранилищу. Ключи не заменены.",
       ),
       file,
       pass.node,
@@ -177,11 +235,11 @@ async function chat(user) {
         "Восстановить",
         async () => {
           try {
-            if (!file.files[0] || file.files[0].size > 20000) throw Error();
+            if (file.files[0]?.size > 20000) throw Error();
             await restore(
               user.id,
               request,
-              await file.files[0].text(),
+              file.files[0] ? await file.files[0].text() : saved?.armor,
               pass.input.value,
             );
             location.reload();
@@ -247,6 +305,7 @@ function messenger(user, me) {
     { className: "self dock", ariaLabel: "Разделы Gyert" },
     tab("feed", "Лента", () => feed.open(), "dock-feed"),
     chatsTab,
+    tab("ai", "GyertAI", () => openAssistant(), "dock-ai"),
     tab("profile", "Профиль", profile, "selfname"),
   );
   const side = el(
@@ -361,6 +420,7 @@ function messenger(user, me) {
   });
   const stories = createStories({ root, user, people, request });
   side.insertBefore(stories.bar, org.bar);
+  const openAssistant = assistantChat(root, request);
   const reloadPeople = () =>
     people.load().catch((e) => {
       if (!closed) err.textContent = errorText(e);
@@ -608,6 +668,52 @@ function messenger(user, me) {
         ),
         text("code", me.pub.getFingerprint(), "fingerprint"),
         pass.node,
+        button(
+          "Сохранить в Gyert",
+          async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            try {
+              const armor = await backup(me, pass.input.value);
+              await request("key/backup", { armor });
+              pass.input.value = "";
+              btn.textContent = "Копия сохранена";
+            } catch (err) {
+              btn.textContent =
+                err.status === 409
+                  ? "Копия уже есть"
+                  : pass.input.value.length < 16
+                    ? "Пароль от 16 символов"
+                    : "Повторить сохранение";
+            } finally {
+              btn.disabled = false;
+            }
+          },
+          "primary cloud-save",
+        ),
+        text(
+          "small",
+          "На новом устройстве Gyert сам загрузит копию. Запомни отдельный пароль. Без него восстановление невозможно.",
+        ),
+        button(
+          "Удалить копию с сервера",
+          async (e) => {
+            const btn = e.currentTarget;
+            if (
+              !confirm(
+                "Удали копию только если сохранил ключ на другом устройстве или в файле. Продолжить?",
+              )
+            )
+              return;
+            try {
+              await request("key/backup", {}, { method: "DELETE" });
+              btn.textContent = "Копия удалена";
+            } catch {
+              btn.textContent = "Повторить удаление";
+            }
+          },
+          "secondary",
+        ),
         button(
           "Скачать защищённую копию",
           async () => {

@@ -1,4 +1,4 @@
-import { readKey, readMessage } from "openpgp";
+import { readPrivateKey, readKey, readMessage } from "openpgp";
 import { check } from "./security.js";
 export async function validateCipher(body) {
   check(
@@ -20,7 +20,51 @@ export async function validateCipher(body) {
   }
   return body;
 }
-export function keys(app, { pool }, secured) {
+export function keys(app, { pool, limit }, secured) {
+  const cloud = "/api/v1/key/backup";
+  app.get(
+    cloud,
+    secured,
+    async (r) =>
+      (
+        await pool.query("SELECT armor FROM key_cloud WHERE user_id=$1", [
+          r.user.id,
+        ])
+      ).rows[0] ?? { armor: null },
+  );
+  app.post(cloud, secured, async (r) => {
+    limit("backup:" + r.user.id, 6);
+    const armor = r.body?.armor;
+    check(typeof armor === "string" && Buffer.byteLength(armor) <= 20000);
+    const {
+      rows: [row],
+    } = await pool.query("SELECT armor FROM public_keys WHERE user_id=$1", [
+      r.user.id,
+    ]);
+    check(row, 404);
+    let secret;
+    try {
+      secret = await readPrivateKey({ armoredKey: armor });
+      check(secret.getKeys().every((k) => k.keyPacket.isDecrypted() === false));
+      check(
+        secret.getFingerprint() ===
+          (await readKey({ armoredKey: row.armor })).getFingerprint(),
+      );
+    } catch {
+      check(false);
+    }
+    const result = await pool.query(
+      "INSERT INTO key_cloud VALUES($1,$2) ON CONFLICT DO NOTHING",
+      [r.user.id, secret.armor()],
+    );
+    check(result.rowCount, 409);
+    return { ok: true };
+  });
+  app.delete(cloud, secured, async (r) => {
+    await pool.query("DELETE FROM key_cloud WHERE user_id=$1", [r.user.id]);
+    return { ok: true };
+  });
+
   app.get("/api/v1/key", secured, async (r) => ({
     armor:
       (
