@@ -638,6 +638,19 @@ async function run() {
   await fields.nth(0).fill(a.username);
   await fields.nth(1).fill(a.password);
   await paired.locator(".card form button").click();
+  if (ci) {
+    stage = "skip-key";
+    await paired.locator(".skip-restore").click();
+    await paired.reload();
+    await paired.locator(".limited-rooms").click();
+    await expect(paired.locator(".rooms")).toBeVisible({ timeout });
+    await paired.keyboard.press("Escape");
+    await paired.locator(".limited-feed").click();
+    await expect(paired.locator(".reels")).toBeVisible({ timeout });
+    await paired.locator(".limited-dock .dock-chats").click();
+    await paired.locator(".limited-restore").click();
+    stage = "pair-device";
+  }
   await paired.locator('input[type="file"]').setInputFiles({
     name: "gyert-key.asc",
     mimeType: "application/octet-stream",

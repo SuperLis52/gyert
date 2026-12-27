@@ -204,13 +204,99 @@ function auth(register = false, kept = "", reason = "") {
     }
   };
 }
+function publicMode(user, request, preference) {
+  const dialog = el("dialog");
+  const home = button("Назад", () => history.back(), "dock-chats");
+  const show = button("Лента", () => feed.open(), "dock-feed");
+  const dock = div("dock limited-dock", show, home);
+  const side = el("aside", {}, dock);
+  const shell = div("shell", side, dialog);
+  const feed = createFeed({
+    root: shell,
+    side,
+    dock,
+    dialog,
+    request,
+    people: () => ({
+      mine: () => user,
+      identity: (p) =>
+        div(
+          "profile-heading",
+          text("strong", p.nickname || "@" + p.username),
+          text("small", "@" + p.username),
+          text("p", p.bio || ""),
+        ),
+    }),
+  });
+  const back = () => {
+    feed.close();
+    shell.hidden = true;
+  };
+  window.addEventListener("popstate", back);
+  const problem = alert();
+  function openFeed() {
+    shell.hidden = false;
+    feed.open();
+  }
+  function openRooms() {
+    rooms({ dialog: roomDialog, request });
+  }
+  const roomDialog = el("dialog");
+  card(
+    text("h2", "@" + user.username),
+    text(
+      "p",
+      "Личные чаты и звонки закрыты на этом устройстве. Для доступа к ним восстанови ключ. Пропуск не меняет ключ и не удаляет сообщения.",
+    ),
+    button("Лента", openFeed, "primary limited-feed"),
+    button("Группы и каналы", openRooms, "secondary limited-rooms"),
+    button(
+      "Восстановить ключ",
+      () => {
+        try {
+          localStorage.removeItem(preference);
+        } catch {
+          /* Storage disabled */
+        }
+        location.reload();
+      },
+      "secondary limited-restore",
+    ),
+    problem,
+    button(t.logout, async () => {
+      try {
+        await request("auth/logout", {});
+        location.reload();
+      } catch (e) {
+        problem.textContent = errorText(e);
+      }
+    }),
+  );
+  shell.hidden = true;
+  root.append(roomDialog, shell);
+}
 async function chat(user) {
+  const preference = "gyert-skip-key:" + user.id;
   const request = (path, body) => api(path, body, { user: user.id });
   card(text("p", "Открываем ключи…"));
   let me;
   try {
     me = await identity(user.id, request);
+    try {
+      localStorage.removeItem(preference);
+    } catch {
+      /* Storage disabled */
+    }
   } catch (e) {
+    if (e.message === "restore") {
+      let skip = false;
+      try {
+        skip = localStorage.getItem(preference) === "1";
+      } catch {
+        /* Storage disabled */
+      }
+      if (skip) return publicMode(user, request, preference);
+    }
     const saved =
       e.message === "restore"
         ? await request("key/backup").catch(() => null)
@@ -228,9 +314,31 @@ async function chat(user) {
         saved?.armor
           ? "Защищённая копия загружена. Введи её пароль или выбери другой файл."
           : e.message === "restore"
-            ? "На этом устройстве нет ключа. В профиле на первом устройстве создайте резервную копию и выберите её здесь."
+            ? "Для этого адреса в браузере нет ключа. На устройстве и сайте, где чаты открываются, выбери «Профиль → Резервная копия ключа → Сохранить в Gyert». Затем нажми «Повторить»."
             : "Ключ недоступен. Проверьте соединение и доступ браузера к хранилищу. Ключи не заменены.",
       ),
+      e.message === "restore"
+        ? div(
+            "skip-key",
+            button(
+              "Пропустить",
+              () => {
+                try {
+                  localStorage.setItem(preference, "1");
+                } catch {
+                  /* Storage disabled */
+                }
+                pass.input.value = "";
+                publicMode(user, request, preference);
+              },
+              "secondary skip-restore",
+            ),
+            text(
+              "small",
+              "Открыть ленту, группы и каналы. Ключ можно восстановить позже.",
+            ),
+          )
+        : null,
       file,
       pass.node,
       err,

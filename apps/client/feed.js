@@ -614,7 +614,7 @@ export function createFeed({ root, side, dock, dialog, request, people }) {
         const p = await request("profiles/" + id);
         if (!opened()) return;
         header.append(people().identity(p));
-        if (!item.mine) {
+        if (!item.mine && people().openPeer) {
           const send = button(
             "Написать",
             async () => {
