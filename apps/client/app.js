@@ -78,7 +78,7 @@ function card(...children) {
     footer(),
   );
 }
-function mailFields(link) {
+function mailFields(link, confirmed) {
   const email = el("input", {
     type: "email",
     required: true,
@@ -117,12 +117,13 @@ function mailFields(link) {
   if (link)
     link("account/email")
       .then((state) => {
-        if (state.verified)
+        if (state.verified) {
+          confirmed();
           node.replaceChildren(
             text("strong", "Почта подтверждена"),
             text("small", state.address),
           );
-        else if (state.address) {
+        } else if (state.address) {
           email.value = state.address;
           email.readOnly = true;
         }
@@ -154,7 +155,11 @@ function mailFields(link) {
               email: email.value,
               code: code.value,
             });
-            node.replaceChildren(text("strong", "Почта подтверждена"));
+            confirmed();
+            node.replaceChildren(
+              text("strong", "Почта подтверждена"),
+              text("small", email.value),
+            );
           } catch {
             err.textContent = "Проверь адрес и код из письма.";
             b.disabled = false;
@@ -995,14 +1000,6 @@ function messenger(user, me) {
       ),
       installPanel(),
       presence.setting(),
-      ["dev", "nik"].includes(user.username)
-        ? el(
-            "details",
-            { className: "account-group" },
-            text("summary", "Электронная почта"),
-            mailFields(request).node,
-          )
-        : null,
       el(
         "details",
         { className: "account-group" },
@@ -1155,6 +1152,37 @@ function messenger(user, me) {
         }
       }),
     );
+    const canLink = ["dev", "nik"].includes(user.username);
+    const mailAction = button(
+      canLink ? "Привязать почту" : "Электронная почта",
+      () => {
+        body.hidden = !body.hidden;
+        mailAction.setAttribute("aria-expanded", String(!body.hidden));
+        if (!body.hidden) mailAction.scrollIntoView({ block: "start" });
+      },
+      "secondary mail-action",
+    );
+    mailAction.setAttribute("aria-expanded", "false");
+    const body = div("mail-content");
+    body.hidden = true;
+    const showVerified = () => {
+      mailAction.textContent = "Почта подтверждена";
+    };
+    if (canLink) body.append(mailFields(request, showVerified).node);
+    else
+      request("account/email")
+        .then((state) => {
+          if (state.verified) {
+            showVerified();
+            body.append(text("small", state.address));
+          } else body.textContent = "Почта не указана.";
+        })
+        .catch(() => {
+          body.textContent = "Не удалось проверить статус почты.";
+        });
+    menu
+      .querySelector(".profile-summary")
+      .after(div("profile-mail", mailAction, body));
     const styles = ["default", "sea", "violet", "forest"];
     const choices = div("wallpapers");
     function paint(value) {
@@ -1204,10 +1232,15 @@ function messenger(user, me) {
     filter.oninput = () => {
       const q = filter.value.trim().toLowerCase();
       const rows = Array.from(
-        dialog.querySelectorAll(".people-link,.account-group,.preview-toggle"),
+        dialog.querySelectorAll(
+          ".people-link,.account-group,.preview-toggle,.profile-mail",
+        ),
       );
       const matches = rows.filter((row) =>
-        (row.querySelector("summary") || row).textContent
+        (row.matches(".profile-mail")
+          ? "Электронная почта Привязать почту email e-mail"
+          : (row.querySelector("summary") || row).textContent
+        )
           .toLowerCase()
           .includes(q),
       );

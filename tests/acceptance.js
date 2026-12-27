@@ -570,6 +570,16 @@ async function run() {
   await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
   if (ci) {
+    stage = "profile-email";
+    const mailAction = left.locator(
+      ".profile-summary + .profile-mail .mail-action",
+    );
+    await expect(mailAction).toHaveText("Почта подтверждена");
+    await mailAction.click();
+    await expect(left.locator(".mail-content")).toHaveText(
+      a.username + "@example.invalid",
+    );
+    await mailAction.click();
     stage = "profile-qr";
     await left.locator(".qr-open").click();
     await expect(left.locator(".qr-card canvas")).toBeVisible({ timeout });
