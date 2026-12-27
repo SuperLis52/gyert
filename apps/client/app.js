@@ -1835,8 +1835,14 @@ function messenger(user, me) {
     }
     function updateTitle() {
       const p = person();
+      const photo = people.face(p);
+      if (p.ownPhoto || p.avatar)
+        photo.onclick = (event) => {
+          event.stopPropagation();
+          people.viewPhoto(p);
+        };
       title.replaceChildren(
-        people.face(p),
+        photo,
         div(
           "summary",
           text("strong", people.name(p)),

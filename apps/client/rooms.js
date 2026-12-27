@@ -184,6 +184,60 @@ export function rooms({ dialog, request, channel }) {
     input.oninput = () => {
       nonce = crypto.randomUUID();
     };
+    const tools = el("details", { className: "room-ai" });
+    const output = div("room-ai-result");
+    const options = div("room-controls");
+    tools.append(
+      text("summary", "✦ GyertAI"),
+      text(
+        "small",
+        "По нажатию команды текст из поля отправится GyertAI. Результат увидишь только ты до публикации.",
+      ),
+      options,
+      output,
+    );
+    for (const [title, prompt] of [
+      ["Написать пост", "Напиши публикацию на тему"],
+      ["Исправить", "Исправь ошибки, сохрани стиль"],
+      ["Сократить", "Сократи текст вдвое, сохрани смысл"],
+      ["Перевести", "Переведи на английский"],
+    ]) {
+      const run = action(title, async () => {
+        const body = input.value.trim();
+        if (!body) {
+          input.focus();
+          output.textContent = "Введи тему или текст в поле сообщения.";
+          return;
+        }
+        const original = input.value;
+        options.inert = true;
+        output.textContent = "Готовлю текст…";
+        try {
+          const { reply } = await request("assistant", {
+            text: prompt + ". До 2000 символов. Только итоговый текст.\n" + body,
+            recent: [],
+          });
+          if (!current(output)) return;
+          const use = button("Вставить в поле", () => {
+            if (input.value !== original && !confirm("Заменить черновик?"))
+              return;
+            input.value = reply;
+            input.oninput();
+            tools.open = false;
+            input.focus();
+          });
+          use.disabled = reply.length > input.maxLength;
+          if (use.disabled) use.textContent = "Длиннее 2000 символов";
+          output.replaceChildren(text("p", reply), use);
+        } catch (e) {
+          output.replaceChildren();
+          throw e;
+        } finally {
+          options.inert = false;
+        }
+      });
+      options.append(run);
+    }
     let revision = 0,
       stamp = "",
       before = "";
@@ -332,7 +386,8 @@ export function rooms({ dialog, request, channel }) {
           }),
         );
       if (data.mine || (group && data.joined)) {
-        if (!composer.contains(input)) composer.replaceChildren(input, send);
+        if (!composer.contains(input))
+          composer.replaceChildren(input, send, tools);
       } else composer.replaceChildren();
       feed.replaceChildren(...data.posts.map((p) => post(p, data)));
       if (!data.posts.length)
