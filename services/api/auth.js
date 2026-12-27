@@ -1,3 +1,4 @@
+import { validatedBackup } from "./keys.js";
 import { removeProfiles } from "./profiles.js";
 import argon from "argon2";
 import { transaction } from "./db.js";
@@ -96,6 +97,27 @@ export function auth(
     reply.setCookie(cookie, token, { ...cookieOpts, maxAge: lifetime });
     return user;
   }
+  function checkSalt(salt) {
+    check(typeof salt === "string" && /^[a-f0-9]{64}$/.test(salt));
+  }
+  async function registration(c, id, salt) {
+    if (salt !== undefined) {
+      checkSalt(salt);
+      await c.query("INSERT INTO key_sync(user_id,salt) VALUES($1,$2)", [
+        id,
+        salt,
+      ]);
+    }
+  }
+  app.post("/api/v1/auth/method", async (r) => {
+    limit("method:" + r.ip, 30);
+    const name = lookupName(r.body?.username);
+    const { rows } = await pool.query(
+      "SELECT k.salt FROM users u JOIN identities i ON i.user_id=u.id LEFT JOIN key_sync k ON k.user_id=u.id WHERE u.username=$1",
+      [name],
+    );
+    return { salt: rows.length ? rows[0].salt : digest("login-salt", name) };
+  });
   app.post("/api/v1/auth/register", async (r, reply) => {
     const { name, password } = credentials(r);
     check(
@@ -138,6 +160,7 @@ export function auth(
           rows[0].id,
           hash,
         ]);
+        await registration(c, rows[0].id, r.body.salt);
         if (email) {
           const saved = await c.query(
             "INSERT INTO verified_email VALUES($1,$2) ON CONFLICT DO NOTHING",
@@ -171,6 +194,7 @@ export function auth(
       const user = result.rows[0];
       check(user, 409);
       await c.query("INSERT INTO identities VALUES($1,$2)", [user.id, hash]);
+      await registration(c, user.id, r.body.salt);
       await c.query("UPDATE invites SET used_by=$1 WHERE id=$2", [
         user.id,
         rows[0].id,
@@ -216,6 +240,49 @@ export function auth(
         401,
       );
       return { id, username: name };
+    });
+  });
+  app.get("/api/v1/key/sync", secured, async (r) => {
+    const { rows } = await pool.query(
+      "SELECT salt,armor FROM key_sync WHERE user_id=$1",
+      [r.user.id],
+    );
+    return rows[0] ?? { salt: null, armor: null };
+  });
+  app.post("/api/v1/key/sync", secured, async (r) => {
+    const id = r.user.id;
+    limit("enable-sync:" + id, 6);
+    const { password, credential, salt, armor } = r.body ?? {};
+    checkSalt(salt);
+    check(validPassword(password) && validPassword(credential));
+    const encrypted = await validatedBackup(pool, id, armor);
+    const { rows } = await pool.query(
+      "SELECT i.password_hash,k.salt FROM identities i LEFT JOIN key_sync k ON k.user_id=i.user_id WHERE i.user_id=$1",
+      [id],
+    );
+    const prior = rows[0];
+    check(prior, 401);
+    const replacement = await passwordWork(async () => {
+      check(await argon.verify(prior.password_hash, password), 403);
+      if (prior.salt) {
+        check(prior.salt === salt && credential === password, 409);
+        return null;
+      }
+      return argon.hash(credential, passwordOptions);
+    });
+    return transaction(pool, async (c) => {
+      check((await lockSession(c, r)) === prior.password_hash, 409);
+      if (replacement)
+        await c.query(
+          "UPDATE identities SET password_hash=$2 WHERE user_id=$1",
+          [id, replacement],
+        );
+      const result = await c.query(
+        "INSERT INTO key_sync(user_id,salt,armor) VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET armor=excluded.armor WHERE key_sync.armor IS NULL AND key_sync.salt=excluded.salt",
+        [id, salt, encrypted],
+      );
+      check(result.rowCount, 409);
+      return { ok: true };
     });
   });
   app.get("/api/v1/me", secured, async ({ user }) => ({
@@ -274,6 +341,21 @@ export function auth(
     const sessions = await transaction(pool, async (c) => {
       check((await lockSession(c, r)) === hash, 403);
       if (action === "delete") await removeAccount(c, user);
+      if (action === "password") {
+        const existing = await c.query(
+          "SELECT salt FROM key_sync WHERE user_id=$1",
+          [user],
+        );
+        if (existing.rowCount || r.body.sync) {
+          const { salt, armor } = r.body.sync ?? {};
+          checkSalt(salt);
+          const encrypted = await validatedBackup(c, user, armor);
+          await c.query(
+            "INSERT INTO key_sync VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET salt=excluded.salt,armor=excluded.armor",
+            [user, salt, encrypted],
+          );
+        }
+      }
       if (action === "password")
         await c.query(
           "UPDATE identities SET password_hash=$2 WHERE user_id=$1",

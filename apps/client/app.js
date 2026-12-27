@@ -14,6 +14,9 @@ import {
   requireTrust,
   verifyContact,
   identity,
+  deriveSync,
+  syncSalt,
+  syncEnvelope,
   backup,
   restore,
   forget,
@@ -110,6 +113,12 @@ function auth(register = false, kept = "", reason = "") {
     register ? text("small", t.nameHint, "hint") : null,
     pass.node,
 
+    register
+      ? text(
+          "small",
+          "На новых устройствах ключ переписки восстановится по паролю аккаунта. Используй уникальный пароль.",
+        )
+      : null,
     register ? el("label", { className: "consent" }, agree, t.consent) : null,
     err,
     send,
@@ -179,16 +188,22 @@ function auth(register = false, kept = "", reason = "") {
     send.disabled = true;
     for (const tab of tabs.children) tab.disabled = true;
     try {
+      const password = pass.input.value;
+      const salt = register
+        ? syncSalt()
+        : (await api("auth/method", { username: value })).salt;
+      const keys = salt === null ? null : await deriveSync(password, salt);
       const user = await api("auth/" + (register ? "register" : "login"), {
         username: value,
-        password: pass.input.value,
+        password: keys ? keys.credential : password,
+        ...(register ? { salt } : {}),
         ...(register ? { acceptTerms: agree.checked } : {}),
         ...(register && email.value
           ? { email: email.value, code: code.value }
           : {}),
       });
       pass.input.value = "";
-      chat(user);
+      chat(user, { password, keys, salt });
     } catch (e) {
       if (register && email.value && e.status === 403) {
         err.textContent = "Проверь код или запроси новый.";
@@ -275,13 +290,48 @@ function publicMode(user, request, preference) {
   shell.hidden = true;
   root.append(roomDialog, shell);
 }
-async function chat(user) {
+async function enableSync(me, request, password, state) {
+  const salt = state.salt ?? syncSalt();
+  const keys = await deriveSync(password, salt);
+  const armor = await syncEnvelope(me, keys.wrap);
+  await request("key/sync", {
+    password: state.salt ? keys.credential : password,
+    credential: keys.credential,
+    salt,
+    armor,
+  });
+}
+async function chat(user, login) {
   const preference = "gyert-skip-key:" + user.id;
   const request = (path, body) => api(path, body, { user: user.id });
   card(text("p", "Открываем ключи…"));
   let me;
+  const sync = await request("key/sync").catch(() => null);
   try {
-    me = await identity(user.id, request);
+    try {
+      me = await identity(user.id, request);
+    } catch (e) {
+      if (
+        e.message !== "restore" ||
+        !sync?.armor ||
+        !login?.keys ||
+        login.salt !== sync.salt
+      )
+        throw e;
+      try {
+        await restore(user.id, request, sync.armor, login.keys.wrap);
+        me = await identity(user.id, request);
+      } catch {
+        throw e;
+      }
+    }
+    if (login && sync && !sync.armor && sync.salt === login.salt) {
+      try {
+        await enableSync(me, request, login.password, sync);
+      } catch {
+        me.syncFailed = true;
+      }
+    }
     try {
       localStorage.removeItem(preference);
     } catch {
@@ -309,13 +359,22 @@ async function chat(user) {
     const err = alert();
     card(
       text("h2", "Ключ переписки"),
+      sync?.armor && e.message === "restore"
+        ? button(
+            "Войти по паролю аккаунта",
+            () => auth(false, user.username),
+            "primary",
+          )
+        : null,
       text(
         "p",
         saved?.armor
           ? "Защищённая копия загружена. Введи её пароль или выбери другой файл."
-          : e.message === "restore"
-            ? "Для этого адреса в браузере нет ключа. На устройстве и сайте, где чаты открываются, выбери «Профиль → Резервная копия ключа → Сохранить в Gyert». Затем нажми «Повторить»."
-            : "Ключ недоступен. Проверьте соединение и доступ браузера к хранилищу. Ключи не заменены.",
+          : sync?.armor && e.message === "restore"
+            ? "Для автоматического восстановления повтори вход с паролем аккаунта."
+            : e.message === "restore"
+              ? "Для этого адреса в браузере нет ключа. На устройстве и сайте, где чаты открываются, выбери «Профиль → Резервная копия ключа → Сохранить в Gyert». Затем нажми «Повторить»."
+              : "Ключ недоступен. Проверьте соединение и доступ браузера к хранилищу. Ключи не заменены.",
       ),
       e.message === "restore"
         ? div(
@@ -369,6 +428,16 @@ async function chat(user) {
     return;
   }
   messenger(user, me);
+  if (me.syncFailed)
+    root
+      .querySelector("aside")
+      .prepend(
+        text(
+          "small",
+          "Автокопия не создана. Проверь «Профиль → Резервная копия ключа» перед сменой устройства.",
+          "error",
+        ),
+      );
 }
 function messenger(user, me) {
   root.className = "shell";
@@ -581,6 +650,28 @@ function messenger(user, me) {
   async function request(path, data, opts) {
     if (closed) throw Error();
     try {
+      if (
+        data?.password &&
+        [
+          "account/delete",
+          "sessions/revoke-others",
+          "account/password",
+          "profile/username",
+        ].includes(path)
+      ) {
+        const state = await api("key/sync", undefined, { user: user.id });
+        data = { ...data };
+        if (state.salt)
+          data.password = (
+            await deriveSync(data.password, state.salt)
+          ).credential;
+        if (path === "account/password") {
+          const salt = syncSalt();
+          const keys = await deriveSync(data.newPassword, salt);
+          data.newPassword = keys.credential;
+          data.sync = { salt, armor: await syncEnvelope(me, keys.wrap) };
+        }
+      }
       return await api(path, data, { ...opts, user: user.id });
     } catch (e) {
       if (e.status === 401) exit(t.again);
@@ -702,6 +793,65 @@ function messenger(user, me) {
     };
     return panel;
   }
+  function syncPanel() {
+    const node = div("sync-state", text("small", "Проверяем автокопию…"));
+    async function read() {
+      try {
+        const state = await request("key/sync");
+        if (state.armor) {
+          node.replaceChildren(
+            text("strong", "Автовосстановление включено"),
+            text(
+              "small",
+              "Для входа на другом устройстве достаточно пароля аккаунта. Отдельная копия ниже — для страховки.",
+            ),
+          );
+          return;
+        }
+        const fieldPass = field("Пароль аккаунта", {
+          type: "password",
+          autocomplete: "current-password",
+          minLength: 12,
+          maxLength: 128,
+        });
+        const problem = alert();
+        node.replaceChildren(
+          text("strong", "Автовосстановление"),
+          text(
+            "small",
+            "Подтверди пароль один раз на этом устройстве. Сервер сохранит зашифрованную копию ключа.",
+          ),
+          fieldPass.node,
+          button(
+            "Включить автовосстановление",
+            async (e) => {
+              const b = e.currentTarget;
+              if (!fieldPass.input.reportValidity()) return;
+              b.disabled = true;
+              try {
+                await enableSync(me, request, fieldPass.input.value, state);
+                await read();
+              } catch (e) {
+                problem.textContent =
+                  e.status === 403
+                    ? "Проверь пароль аккаунта."
+                    : "Не удалось включить. Открой профиль заново.";
+              } finally {
+                fieldPass.input.value = "";
+                b.disabled = false;
+              }
+            },
+            "primary auto-enable",
+          ),
+          problem,
+        );
+      } catch {
+        node.replaceChildren(button("Проверить автокопию снова", read));
+      }
+    }
+    read();
+    return node;
+  }
   function profile() {
     const sessions = div("sessions"),
       problem = alert();
@@ -797,7 +947,8 @@ function messenger(user, me) {
         "details",
         { className: "account-group backup-group" },
         text("summary", "Резервная копия ключа"),
-        text("h3", "Ключ переписки"),
+        syncPanel(),
+        text("h3", "Дополнительная копия"),
         text(
           "small",
           "Сохраните копию перед сменой устройства. При очистке данных браузера без копии доступ к переписке будет потерян.",
@@ -832,7 +983,7 @@ function messenger(user, me) {
           "На новом устройстве Gyert сам загрузит копию. Запомни отдельный пароль. Без него восстановление невозможно.",
         ),
         button(
-          "Удалить копию с сервера",
+          "Удалить дополнительную копию",
           async (e) => {
             const btn = e.currentTarget;
             if (

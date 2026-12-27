@@ -35,27 +35,10 @@ export function keys(app, { pool, limit }, secured) {
   app.post(cloud, secured, async (r) => {
     limit("backup:" + r.user.id, 6);
     const armor = r.body?.armor;
-    check(typeof armor === "string" && Buffer.byteLength(armor) <= 20000);
-    const {
-      rows: [row],
-    } = await pool.query("SELECT armor FROM public_keys WHERE user_id=$1", [
-      r.user.id,
-    ]);
-    check(row, 404);
-    let secret;
-    try {
-      secret = await readPrivateKey({ armoredKey: armor });
-      check(secret.getKeys().every((k) => k.keyPacket.isDecrypted() === false));
-      check(
-        secret.getFingerprint() ===
-          (await readKey({ armoredKey: row.armor })).getFingerprint(),
-      );
-    } catch {
-      check(false);
-    }
+    const encrypted = await validatedBackup(pool, r.user.id, armor);
     const result = await pool.query(
       "INSERT INTO key_cloud VALUES($1,$2) ON CONFLICT DO NOTHING",
-      [r.user.id, secret.armor()],
+      [r.user.id, encrypted],
     );
     check(result.rowCount, 409);
     return { ok: true };
@@ -97,4 +80,26 @@ export function keys(app, { pool, limit }, secured) {
     check(rows.length, 409);
     return rows[0];
   });
+}
+
+export async function validatedBackup(pool, user, armor) {
+  check(typeof armor === "string" && Buffer.byteLength(armor) <= 20000);
+  const {
+    rows: [row],
+  } = await pool.query("SELECT armor FROM public_keys WHERE user_id=$1", [
+    user,
+  ]);
+  check(row, 404);
+  let secret;
+  try {
+    secret = await readPrivateKey({ armoredKey: armor });
+    check(secret.getKeys().every((k) => k.keyPacket.isDecrypted() === false));
+    check(
+      secret.getFingerprint() ===
+        (await readKey({ armoredKey: row.armor })).getFingerprint(),
+    );
+  } catch {
+    check(false);
+  }
+  return secret.armor();
 }

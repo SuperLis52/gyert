@@ -638,34 +638,7 @@ async function run() {
   await fields.nth(0).fill(a.username);
   await fields.nth(1).fill(a.password);
   await paired.locator(".card form button").click();
-  if (ci) {
-    stage = "skip-key";
-    await paired.locator(".skip-restore").click();
-    await paired.reload();
-    await paired.locator(".limited-rooms").click();
-    await expect(paired.locator(".rooms")).toBeVisible({ timeout });
-    await paired.keyboard.press("Escape");
-    await paired.locator(".limited-feed").click();
-    await expect(paired.locator(".reels")).toBeVisible({ timeout });
-    await paired.locator(".limited-dock .dock-chats").click();
-    await paired.locator(".limited-restore").click();
-    stage = "pair-device";
-  }
-  await paired.locator('input[type="file"]').setInputFiles({
-    name: "gyert-key.asc",
-    mimeType: "application/octet-stream",
-    buffer: encrypted,
-  });
-  const restore = paired.getByRole("button", { name: "Восстановить" });
-  await paired.locator('input[type="password"]').fill(random());
-  await restore.click();
-  await expect(paired.locator(".card > .error")).toContainText(
-    "Проверьте файл",
-    { timeout },
-  );
-  await expect(paired.locator(".row")).toHaveCount(0);
-  await paired.locator('input[type="password"]').fill(backupPass);
-  await restore.click();
+  stage = "automatic-recovery";
   await paired.locator(".row").click();
   await expect(paired.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
   await expect(paired.locator(".bubble span").last()).toHaveText(
@@ -709,6 +682,68 @@ async function run() {
   await second.close();
   await expect(passwords.first()).toHaveValue("");
   await expect(left.locator("dialog .session")).toHaveCount(1);
+  if (ci) {
+    stage = "automatic-recovery-after-rotation";
+    async function freshLogin(manual) {
+      const context = await one.newContext(options);
+      const page = await context.newPage();
+      await observe(page);
+      if (manual)
+        await page.route("**/api/v1/key/sync", (route) =>
+          route.fulfill({ json: { salt: null, armor: null } }),
+        );
+      await page.goto(origin);
+      const fields = page.locator(".card form input");
+      await fields.nth(0).fill(a.username);
+      await fields.nth(1).fill(updated);
+      await page.locator(".card form button").click();
+      return page;
+    }
+    const rotated = await freshLogin(false);
+    await rotated.locator(".row").click();
+    await expect(rotated.locator(".bubble span").last()).toHaveText(
+      "second-device",
+      { timeout },
+    );
+    await rotated.context().close();
+    const offline = await freshLogin(true);
+    if (ci) {
+      stage = "skip-key";
+      await offline.locator(".skip-restore").click();
+      await offline.reload();
+      await offline.locator(".limited-rooms").click();
+      await expect(offline.locator(".rooms")).toBeVisible({ timeout });
+      await offline.keyboard.press("Escape");
+      await offline.locator(".limited-feed").click();
+      await expect(offline.locator(".reels")).toBeVisible({ timeout });
+      await offline.locator(".limited-dock .dock-chats").click();
+      await offline.locator(".limited-restore").click();
+      stage = "pair-device";
+    }
+    await offline.locator('input[type="file"]').setInputFiles({
+      name: "gyert-key.asc",
+      mimeType: "application/octet-stream",
+      buffer: encrypted,
+    });
+    const restore = offline.getByRole("button", { name: "Восстановить" });
+    await offline.locator('input[type="password"]').fill(random());
+    await restore.click();
+    await expect(offline.locator(".card > .error")).toContainText(
+      "Проверьте файл",
+      { timeout },
+    );
+    await expect(offline.locator(".row")).toHaveCount(0);
+    await offline.locator('input[type="password"]').fill(backupPass);
+    await restore.click();
+
+    await offline.locator(".row").click();
+    await expect(offline.locator(".bubble span").last()).toHaveText(
+      "second-device",
+      { timeout },
+    );
+    await offline.context().close();
+  }
+
   await left.keyboard.press("Escape");
   await left.reload();
   await left.locator(".row").click();

@@ -372,3 +372,56 @@ export async function unpackAI(me, armor) {
     throw Error();
   return rows;
 }
+
+// Separate login and backup material. Never send the second half to the API.
+const hexBytes = (bytes) =>
+  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+export function syncSalt() {
+  return hexBytes(crypto.getRandomValues(new Uint8Array(32)));
+}
+export async function deriveSync(password, salt) {
+  if (
+    typeof salt !== "string" ||
+    !/^([a-f0-9]{64})$/.test(salt) ||
+    !password ||
+    password.length > 128 ||
+    password.length < 12 ||
+    password.includes("\0")
+  )
+    throw Error();
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bytes = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        hash: "SHA-512",
+        salt: enc.encode("gyert-login-v1:" + salt),
+        iterations: 310000,
+      },
+      key,
+      512,
+    ),
+  );
+  const result = {
+    credential: hexBytes(bytes.subarray(0, 32)),
+    wrap: hexBytes(bytes.subarray(32)),
+  };
+  bytes.fill(0);
+  return result;
+}
+export async function syncEnvelope(me, wrap) {
+  const armor = await backup(me, wrap);
+  const test = await pgp.decryptKey({
+    privateKey: await pgp.readPrivateKey({ armoredKey: armor }),
+    passphrase: wrap,
+  });
+  if (test.getFingerprint() !== me.pub.getFingerprint()) throw Error();
+  return armor;
+}

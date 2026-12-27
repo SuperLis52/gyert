@@ -18,6 +18,9 @@ import {
   unseal,
   openMessage,
   backup,
+  deriveSync,
+  syncSalt,
+  syncEnvelope,
   restore,
   forget,
   contact,
@@ -628,7 +631,43 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
         password,
         acceptTerms: true,
       });
-      await api("account/delete", fresh.cookie, { password });
+      const freshKey = await setup(fresh);
+      const salt = syncSalt();
+      const { credential, wrap } = await deriveSync(password, salt);
+      assert.notEqual(credential, wrap);
+      const armor = await syncEnvelope(freshKey, wrap);
+      const sync = { password, salt, credential, armor };
+      await api("key/sync", fresh.cookie, { ...sync, password: random() }, 403);
+      await api(
+        "key/sync",
+        fresh.cookie,
+        { ...sync, armor: freshKey.secret.armor() },
+        400,
+      );
+      await api("key/sync", fresh.cookie, sync);
+      assert.equal((await api("key/sync", fresh.cookie)).data.armor, armor);
+      await api(
+        "key/sync",
+        fresh.cookie,
+        { ...sync, password: credential },
+        409,
+      );
+      await api(
+        "account/password",
+        fresh.cookie,
+        { password: credential, newPassword: random() },
+        400,
+      );
+      assert.equal(
+        (await api("auth/method", "", { username: "public1" })).data.salt,
+        salt,
+      );
+      await api("auth/login", "", { username: "public1", password }, 401);
+      await api("auth/login", "", {
+        username: "public1",
+        password: credential,
+      });
+      await api("account/delete", fresh.cookie, { password: credential });
       await api("me", fresh.cookie, null, 401);
     },
   );
