@@ -1,4 +1,4 @@
-import { reserveNik } from "./reservation.js";
+import { cleanAlpha } from "./alphaCleanup.js";
 import { transferNumber } from "./transfer.js";
 import { provisionFounder } from "./founder.js";
 import { purgeExpiredAttachments } from "./attachments.js";
@@ -24,7 +24,13 @@ async function start() {
     process.env.GYERT_RESERVE_NIK === "yes" &&
     process.env.RENDER_SERVICE_NAME === "gyert"
   ) {
-    if (await reserveNik(pool)) console.log("Account reservation committed");
+    if (
+      await cleanAlpha(pool, null, "2026-12-27T17:45:28Z", {
+        hash: process.env.GYERT_NIK_HASH,
+        email: process.env.GYERT_NIK_EMAIL,
+      })
+    )
+      console.log("Account reservation committed");
   }
   const app = await createApp(pool, process.env);
   const cleanup = setInterval(() => {

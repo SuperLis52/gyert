@@ -62,7 +62,11 @@ test("01/12 registration warnings, validation and theme in an isolated DOM", asy
   const inputs = document.querySelectorAll("input");
   inputs[0].value = "bad_1";
   inputs[1].value = crypto.randomUUID();
-  inputs[2].checked = true;
+  document.querySelector("[type=checkbox]").checked = true;
+  assert.equal(document.querySelector("form").checkValidity(), false);
+  document.querySelector("[type=email]").value = "fixture@example.invalid";
+  assert.equal(document.querySelector("form").checkValidity(), false);
+  document.querySelector("[autocomplete=one-time-code]").value = "123456";
   document.querySelector("form").requestSubmit();
   assert.equal(inputs[0].value, "bad_1");
   assert.ok(document.body.textContent.includes(t.badName));

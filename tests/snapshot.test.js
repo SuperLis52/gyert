@@ -353,9 +353,17 @@ test("number transfer pins identities, rolls back failures and preserves histori
     "WITH newuser AS (INSERT INTO users(username) VALUES('later') RETURNING id) INSERT INTO identities SELECT id,'example' FROM newuser",
   );
   assert.equal(await cleanAlpha(pool, null, "infinity"), false);
-  const { reserveNik } = await import("../services/api/reservation.js");
-  assert.equal(await reserveNik(pool), true);
-  assert.equal(await reserveNik(pool), false);
+  const argon = await import("argon2");
+  const pair = {
+    email: "reserved@example.invalid",
+    hash: await argon.hash("synthetic-passphrase-2"),
+  };
+  assert.equal(await cleanAlpha(pool, null, "infinity", pair), true);
+  assert.equal(await cleanAlpha(pool, null, "infinity", pair), false);
+  assert.equal(
+    (await pool.query("SELECT * FROM pending_email")).rows.length,
+    1,
+  );
   assert.equal(
     (
       await pool.query(
@@ -399,21 +407,28 @@ test("number transfer pins identities, rolls back failures and preserves histori
       acceptTerms: true,
       password: "synthetic-passphrase-2",
     };
-    const wrong = "other@example.invalid";
-    assert.equal((await post("code", { email: wrong })).statusCode, 200);
-    assert.equal(
-      (await post("register", { ...body, email: wrong, code })).statusCode,
-      403,
-    );
+    assert.equal((await post("register", body)).statusCode, 400);
+    const login = await post("login", {
+      username: "nik",
+      password: body.password,
+    });
+    assert.equal(login.statusCode, 200);
     assert.equal((await post("code", { email })).statusCode, 200);
+    const result = await app.inject({
+      method: "POST",
+      url: "/api/v1/account/email",
+      headers: {
+        host: "alpha.invalid",
+        origin,
+        "x-gyert": "1",
+        cookie: login.headers["set-cookie"].split(";")[0],
+      },
+      payload: { email, code },
+    });
+    assert.equal(result.statusCode, 200);
     assert.equal(
-      (await post("register", { ...body, email, code })).statusCode,
-      200,
-    );
-    assert.equal(
-      (await post("login", { username: "nik", password: body.password }))
-        .statusCode,
-      200,
+      (await pool.query("SELECT * FROM pending_email")).rows.length,
+      0,
     );
     assert.equal(
       (

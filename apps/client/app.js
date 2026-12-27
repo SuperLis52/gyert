@@ -114,6 +114,22 @@ function mailFields(link) {
     "secondary",
   );
 
+  if (link)
+    link("account/email")
+      .then((state) => {
+        if (state.verified)
+          node.replaceChildren(
+            text("strong", "Почта подтверждена"),
+            text("small", state.address),
+          );
+        else if (state.address) {
+          email.value = state.address;
+          email.readOnly = true;
+        }
+      })
+      .catch(() => {
+        err.textContent = "Не удалось проверить статус почты.";
+      });
   email.oninput = () => {
     code.value = "";
     err.textContent = "";
@@ -203,7 +219,7 @@ function auth(register = false, kept = "", reason = "") {
     const value = clean(name.input);
     err.textContent = name.err.textContent = pass.err.textContent = "";
     if (
-      !/^nik$/i.test(value) &&
+      !(!register && /^nik$/i.test(value)) &&
       !(!register && /^dev$/i.test(value)) &&
       !/^[a-z][a-z0-9]{4,31}$/i.test(value)
     ) {
@@ -979,11 +995,11 @@ function messenger(user, me) {
       ),
       installPanel(),
       presence.setting(),
-      user.username === "dev"
+      ["dev", "nik"].includes(user.username)
         ? el(
             "details",
             { className: "account-group" },
-            text("summary", "Подтвердить почту"),
+            text("summary", "Электронная почта"),
             mailFields(request).node,
           )
         : null,

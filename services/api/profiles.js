@@ -208,7 +208,7 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     { ...secured, bodyLimit: 1024 },
     async (r) => {
       const owner = r.user.id;
-      check(r.user.username !== "dev", 403);
+      check(!["dev", "nik"].includes(r.user.username), 403);
       limit("rename:" + owner, 6);
       limit("rename-ip:" + r.ip, 15);
       const body = payload(r.body, ["username", "password"]);

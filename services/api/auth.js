@@ -119,11 +119,7 @@ export function auth(
     return { salt: rows.length ? rows[0].salt : digest("login-salt", name) };
   });
   app.post("/api/v1/auth/register", async (r, reply) => {
-    const nik =
-      !settings.inviteOnly &&
-      typeof r.body?.username === "string" &&
-      r.body.username.toLowerCase() === "nik";
-    const { name, password } = credentials(r, nik);
+    const { name, password } = credentials(r);
     check(
       ![
         "privacy",
@@ -152,22 +148,17 @@ export function auth(
       limit("signup-global", 60);
       const email = confirmEmail(r.body);
       check(
-        nik === (email === settings.nikEmail) &&
-          email !== settings.founderEmail,
+        email !== settings.nikEmail && email !== settings.founderEmail,
         403,
       );
       const hash = await passwordWork(() =>
         argon.hash(password, passwordOptions),
       );
       return issue(r, reply, async (c) => {
-        const { rows } = nik
-          ? await c.query(
-              "SELECT u.id,u.username FROM users u JOIN account_numbers n ON u.id=n.user_id WHERE u.username='nik' AND n.number=2 AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=u.id) FOR UPDATE OF u",
-            )
-          : await c.query(
-              "INSERT INTO users(username) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id,username",
-              [name],
-            );
+        const { rows } = await c.query(
+          "INSERT INTO users(username) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id,username",
+          [name],
+        );
         check(rows.length, 409);
         await c.query("INSERT INTO identities VALUES($1,$2)", [
           rows[0].id,
@@ -255,16 +246,33 @@ export function auth(
       return { id, username: name };
     });
   });
-  app.post("/api/v1/account/email", secured, async (r) => {
-    check(r.user.username === "dev", 403);
-    const email = confirmEmail(r.body);
-    check(email === settings.founderEmail, 403);
-    const saved = await pool.query(
-      "INSERT INTO verified_email VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET address=excluded.address WHERE verified_email.address=excluded.address RETURNING user_id",
-      [r.user.id, email],
+  app.get("/api/v1/account/email", secured, async (r) => {
+    const result = await pool.query(
+      "SELECT address, true AS verified FROM verified_email WHERE user_id=$1 UNION ALL SELECT address,false AS verified FROM pending_email WHERE user_id=$1",
+      [r.user.id],
     );
-    check(saved.rows.length, 409);
-    return { ok: true };
+    return result.rows[0] ?? { verified: false };
+  });
+  app.post("/api/v1/account/email", secured, async (r) => {
+    check(["dev", "nik"].includes(r.user.username), 403);
+    const email = confirmEmail(r.body);
+    check(
+      email ===
+        (r.user.username === "dev" ? settings.founderEmail : settings.nikEmail),
+      403,
+    );
+    return transaction(pool, async (c) => {
+      const saved = await c.query(
+        "INSERT INTO verified_email VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET address=excluded.address WHERE verified_email.address=excluded.address RETURNING user_id",
+        [r.user.id, email],
+      );
+      check(saved.rows.length, 409);
+      await c.query(
+        "DELETE FROM pending_email WHERE user_id=$1 AND address=$2",
+        [r.user.id, email],
+      );
+      return { ok: true };
+    });
   });
   app.get("/api/v1/key/sync", secured, async (r) => {
     const { rows } = await pool.query(
