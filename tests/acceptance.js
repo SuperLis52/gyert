@@ -708,7 +708,11 @@ async function run() {
   if (!(await again.locator(".person-title").isVisible()))
     await again.locator(".row").click();
   await expect(again.locator(".file-card img")).toBeVisible({ timeout });
-  await again.locator(".file-card").click();
+  if (ci) {
+    await again.locator(".person-title").click();
+    await again.locator(".materials summary").click();
+    await again.locator(".material-entry").first().click();
+  } else await again.locator(".file-card").click();
   await expect(again.locator(".full-photo")).toBeVisible({ timeout });
   const download = again.waitForEvent("download", { timeout });
   await again.locator(".save-file").click();

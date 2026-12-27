@@ -519,6 +519,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
     );
   }
   return {
+    all: () => filterId === "",
     manage,
     saved,
     bar,

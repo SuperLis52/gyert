@@ -1730,3 +1730,108 @@ dialog[open]:has(.emoji-palette) {
     }
   }
 }
+.wallpapers,
+.peer-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.wallpapers {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-top: 10px;
+}
+.wallpapers button {
+  min-height: 62px;
+  border-radius: 16px;
+  color: white;
+  font-weight: 600;
+  background: #414758;
+  border: 3px solid transparent;
+}
+.wallpapers button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--group);
+}
+.wallpapers .wall-sea {
+  background: linear-gradient(125deg, #06658b, #204598);
+}
+.wallpapers .wall-violet {
+  background: linear-gradient(125deg, #785794, #52368d);
+}
+.wallpapers .wall-forest {
+  background: linear-gradient(125deg, #136150, #305634);
+}
+[data-wall="sea"] {
+  --wash: #018fe3;
+  --mist: #14ccb5;
+}
+[data-wall="violet"] {
+  --wash: #9957fc;
+  --mist: #ef6cb0;
+}
+[data-wall="forest"] {
+  --wash: #129669;
+  --mist: #a5ba38;
+}
+:root:is([data-wall="sea"], [data-wall="violet"], [data-wall="forest"])
+  .shell
+  .panel
+  .history {
+  background:
+    radial-gradient(
+      ellipse at 85% 20%,
+      color-mix(in srgb, var(--mist) 20%, transparent),
+      transparent 68%
+    ),
+    linear-gradient(
+      150deg,
+      var(--surface),
+      color-mix(in srgb, var(--wash) 27%, var(--surface))
+    );
+}
+.peer-action,
+.material-entry {
+  border-radius: 16px;
+  background: var(--group);
+  color: var(--accent);
+  min-height: 46px;
+  font-weight: 560;
+}
+.materials {
+  background: var(--group);
+  border-radius: 18px;
+  padding: 13px;
+}
+.materials summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.file-results {
+  max-height: 34dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.material-entry {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: 8px 0;
+}
+.material-entry img,
+.material-entry span {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--soft);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.material-entry strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-weight: 500;
+}

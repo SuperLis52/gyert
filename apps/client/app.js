@@ -45,6 +45,8 @@ let mode = matchMedia("(prefers-color-scheme: dark)").matches
   ? "dark"
   : "light";
 try {
+  document.documentElement.dataset.wall =
+    localStorage.getItem("gyert-wall") || "default";
   mode = localStorage.getItem("theme") || mode;
 } catch {
   /* use system theme */
@@ -825,6 +827,39 @@ function messenger(user, me) {
         }
       }),
     );
+    const styles = ["default", "sea", "violet", "forest"];
+    const choices = div("wallpapers");
+    function paint(value) {
+      document.documentElement.dataset.wall = value;
+      Array.from(choices.children).forEach((b, i) =>
+        b.setAttribute("aria-pressed", String(styles[i] === value)),
+      );
+    }
+    ["Обычный", "Море", "Сирень", "Лес"].forEach((label, i) => {
+      const b = button(
+        label,
+        () => {
+          paint(styles[i]);
+          try {
+            localStorage.setItem("gyert-wall", styles[i]);
+          } catch {
+            /* session only */
+          }
+        },
+        "wall-" + styles[i],
+      );
+      choices.append(b);
+    });
+    paint(document.documentElement.dataset.wall || "default");
+    const appearance = el(
+      "details",
+      { className: "account-group appearance" },
+      text("summary", "Оформление"),
+      div("org-entry", text("span", "Светлая и тёмная тема"), theme()),
+      text("small", "Фон чатов на этом устройстве"),
+      choices,
+    );
+    menu.after(appearance);
     const filter = dialog.querySelector(".settings-search");
     const noMatches = text("small", "Ничего не найдено");
     noMatches.hidden = true;
@@ -1001,7 +1036,7 @@ function messenger(user, me) {
       ),
     );
     list.replaceChildren(
-      ...(!term || "gyertai".includes(term) ? [ai] : []),
+      ...(org.all() && (!term || "gyertai".includes(term)) ? [ai] : []),
       ...results.map((row) => {
         const line = button(
           "",
@@ -1324,6 +1359,24 @@ function messenger(user, me) {
       "",
       () => {
         people.person(person(), security);
+        const quick = (caption, fn) =>
+          button(
+            caption,
+            () => {
+              dialog.close();
+              fn();
+            },
+            "peer-action",
+          );
+        dialog.querySelector(".profile-heading").after(
+          div(
+            "peer-actions",
+            quick("Звонок", () => head.querySelector(".call-audio")?.click()),
+            quick("Видео", () => head.querySelector(".call-video")?.click()),
+            quick("Поиск", () => toggleSearch(true)),
+          ),
+          materials(),
+        );
         dialog
           .querySelector(".verify-key")
           ?.after(
@@ -1424,6 +1477,102 @@ function messenger(user, me) {
     const scope = div("search-limits", scopeInfo, findEarlier);
     searchBar.hidden = scope.hidden = true;
     const prompt = div("reply-prompt");
+    function materials() {
+      const section = el(
+        "details",
+        { className: "materials" },
+        text("summary", "Медиа и файлы"),
+      );
+      const filter = el("input", {
+        type: "search",
+        placeholder: "Найти по имени файла",
+        ariaLabel: "Найти по имени файла",
+      });
+      const result = div("file-results"),
+        tabs = div("emoji-tabs");
+      let mode = 0;
+      const previous = button(
+        "Загрузить более ранние",
+        async () => {
+          previous.disabled = true;
+          const success = await older();
+          if (!success) previous.textContent = "Повторить загрузку";
+          previous.disabled = false;
+          renderFiles();
+        },
+        "secondary",
+      );
+      function renderFiles() {
+        const cards = [];
+        for (const [id, node] of Array.from(visible).reverse()) {
+          const card = node.querySelector(".file-card");
+          if (!card) continue;
+          const name =
+            card.querySelector(".file-caption strong")?.textContent ||
+            "Вложение";
+          if (!name.toLowerCase().includes(filter.value.trim().toLowerCase()))
+            continue;
+          const category = /\.(jpe?g|webp|gif|png|heic|mov|mp4|webm)$/i.test(
+            name,
+          )
+            ? 1
+            : /\.(mp3|wav|m4a|ogg|flac|aac)$/i.test(name)
+              ? 2
+              : 3;
+          if (mode && category !== mode) continue;
+          const b = button(
+            "",
+            () => {
+              dialog.close();
+              const target = visible.get(id);
+              if (target && active === current) {
+                jumpTo({ id });
+                target.querySelector(".file-card")?.click();
+              }
+            },
+            "material-entry",
+          );
+          const thumb = card.querySelector("img");
+          b.append(
+            thumb
+              ? thumb.cloneNode()
+              : text("span", ["", "▶", "♫", "↗"][category]),
+            text("strong", name),
+          );
+          cards.push(b);
+        }
+        result.replaceChildren(
+          ...(cards.length
+            ? cards
+            : [text("small", "В загруженных сообщениях ничего не найдено")]),
+        );
+        previous.hidden = more.hidden;
+        Array.from(tabs.children).forEach((b, i) =>
+          b.setAttribute("aria-pressed", String(i === mode)),
+        );
+      }
+      ["Все", "Медиа", "Аудио", "Файлы"].forEach((s, i) =>
+        tabs.append(
+          button(s, () => {
+            mode = i;
+            renderFiles();
+          }),
+        ),
+      );
+      filter.oninput = renderFiles;
+      section.ontoggle = () => {
+        if (section.open) renderFiles();
+      };
+      const observer = new MutationObserver(() => {
+        if (section.open) renderFiles();
+      });
+      observer.observe(messages, { childList: true });
+      dialog.addEventListener("close", () => observer.disconnect(), {
+        once: true,
+      });
+      section.append(tabs, filter, result, previous);
+      return section;
+    }
     const visible = new Map();
     const refKey = (sender, nonce) => sender + "/" + nonce;
     let selected;
