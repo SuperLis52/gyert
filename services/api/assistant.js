@@ -1,5 +1,5 @@
 import { check } from "./security.js";
-export function assistant(app, { limit,settings }, secured) {
+export function assistant(app, { limit, settings }, secured) {
   app.post("/api/v1/assistant", secured, async (r) => {
     limit("assistant:" + r.user.id, 10);
     const { text, recent } = r.body ?? {};
@@ -22,7 +22,14 @@ export function assistant(app, { limit,settings }, secured) {
     });
     try {
       const res = await fetch("https://gyertai.onrender.com/api/chat_text", {
-        method: "POST", headers:{cookie:"__Host-gyertai-guest="+Buffer.from(settings.digest("gyertai",r.user.id),"hex").toString("base64url")},
+        method: "POST",
+        headers: {
+          cookie:
+            "__Host-gyertai-guest=" +
+            Buffer.from(settings.digest("gyertai", r.user.id), "hex").toString(
+              "base64url",
+            ),
+        },
         body,
         redirect: "error",
         signal: AbortSignal.timeout(65000),
