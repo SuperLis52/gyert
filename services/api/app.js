@@ -79,7 +79,13 @@ export async function createApp(pool, env) {
     });
     if (["/healthz", "/readyz"].includes(r.url)) return;
     check(r.headers.host === host, 403);
-    deps.limit("ip:" + r.ip, 900);
+    // Loading the client on a shared network must not consume the API budget.
+    const assetRequest =
+      ["GET", "HEAD"].includes(r.method) &&
+      !r.headers.upgrade &&
+      !r.url.startsWith("/api/") &&
+      /\.(?:js|css|mjs|png|svg|webmanifest)$/.test(r.url.split("?")[0]);
+    deps.limit((assetRequest ? "asset-ip:" : "ip:") + r.ip, 900);
     if (r.headers.origin !== undefined) check(r.headers.origin === origin, 403);
     if (r.headers.upgrade || !["GET", "HEAD"].includes(r.method)) {
       check(r.headers.origin === origin, 403);
