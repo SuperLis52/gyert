@@ -333,10 +333,10 @@ test("number transfer pins identities, rolls back failures and preserves histori
   await pool.query(
     "CREATE TABLE prevent_cleanup(id uuid REFERENCES identities); INSERT INTO prevent_cleanup SELECT user_id FROM identities",
   );
-  await assert.rejects(cleanAlpha(pool, ids[26], "infinity"), /foreign key/);
+  await assert.rejects(cleanAlpha(pool, null, "infinity"), /foreign key/);
   assert.equal((await pool.query("SELECT * FROM dialogs")).rows.length, 1);
   await pool.query("DROP TABLE prevent_cleanup");
-  assert.equal(await cleanAlpha(pool, ids[26], "infinity"), true);
+  assert.equal(await cleanAlpha(pool, null, "infinity"), true);
   assert.deepEqual((await pool.query("SELECT user_id FROM identities")).rows, [
     { user_id: ids[26] },
   ]);
@@ -352,6 +352,6 @@ test("number transfer pins identities, rolls back failures and preserves histori
   await pool.query(
     "WITH newuser AS (INSERT INTO users(username) VALUES('later') RETURNING id) INSERT INTO identities SELECT id,'example' FROM newuser",
   );
-  assert.equal(await cleanAlpha(pool, ids[26], "infinity"), false);
+  assert.equal(await cleanAlpha(pool, null, "infinity"), false);
   assert.equal((await pool.query("SELECT * FROM identities")).rows.length, 2);
 });

@@ -25,11 +25,7 @@ async function start() {
     process.env.RENDER_SERVICE_NAME?.toLowerCase() === "gyert"
   ) {
     try {
-      const done = await cleanAlpha(
-        pool,
-        process.env.GYERT_NUMBER_TRANSFER?.split(":")[1],
-        "2026-12-27T15:16:24Z",
-      );
+      const done = await cleanAlpha(pool, null, "2026-12-27T15:16:24Z");
       console.log(
         done ? "Alpha cleanup verified" : "Alpha cleanup already complete",
       );

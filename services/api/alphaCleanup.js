@@ -23,6 +23,12 @@ export async function cleanAlpha(pool, target, cutoff) {
     await c.query(
       "LOCK TABLE " + tables.join(",") + " IN SHARE ROW EXCLUSIVE MODE",
     );
+    const original = await c.query(
+      "SELECT user_id FROM gyert_number_backup.account_numbers WHERE number=27",
+    );
+    if (original.rows.length !== 1) throw Error("Founder mismatch");
+    target ??= original.rows[0].user_id;
+    if (target !== original.rows[0].user_id) throw Error("Founder mismatch");
     const guard =
       "SELECT 1 FROM users u JOIN identities i ON i.user_id=u.id JOIN account_numbers n ON n.user_id=u.id JOIN account_number_aliases a ON a.user_id=u.id WHERE u.username='dev' AND n.number=1 AND a.number=27 AND u.id=$1";
     if (!(await c.query(guard, [target])).rows.length)
