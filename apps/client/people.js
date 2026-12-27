@@ -59,6 +59,41 @@ export function createPeople({
   const mine = () => self;
   const find = (id, username) => book.get(id) || { id, username };
   const name = (p) => p.alias || p.nickname || "@" + p.username;
+  function viewPhoto(p) {
+    const src = p.ownPhoto || p.avatar;
+    if (!src) return;
+    const viewer = el("dialog", {
+      className: "photo-viewer",
+      ariaLabel: "Фото профиля " + name(p),
+    });
+    const close = () => viewer.close();
+    const image = el("img", { src, alt: name(p) });
+    const stage = div("photo-stage", image);
+    const zoom = button("Увеличить", () => {
+      const large = stage.classList.toggle("zoomed");
+      zoom.textContent = large ? "Уместить" : "Увеличить";
+      stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
+      stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
+    });
+    image.onclick = () => zoom.click();
+    stage.onclick = (event) => {
+      if (event.target === stage) close();
+    };
+    viewer.append(
+      div("photo-bar", text("strong", name(p)), zoom, icon("close", close)),
+      stage,
+    );
+    viewer.onclose = () => viewer.remove();
+    document.body.append(viewer);
+    viewer.showModal();
+  }
+  function portrait(p) {
+    if (!p.ownPhoto && !p.avatar) return face(p);
+    const open = button("", () => viewPhoto(p), "open-photo");
+    open.setAttribute("aria-label", "Открыть фото профиля");
+    open.append(face(p));
+    return open;
+  }
   function face(p) {
     const src = p.ownPhoto || p.avatar;
     return validPortrait(src)
@@ -88,7 +123,7 @@ export function createPeople({
     const dev = p.username === "dev";
     return div(
       "profile-heading",
-      face(p),
+      portrait(p),
       div(
         "profile-name",
         div("identity-line", text("strong", name(p)), dev ? badge : null),
@@ -1154,6 +1189,7 @@ export function createPeople({
   return {
     load,
     face,
+    viewPhoto,
     name,
     find,
     mine,

@@ -630,6 +630,13 @@ async function run() {
     timeout,
   });
   await expect(left.locator(".profile-heading img")).toBeVisible();
+  await left.locator(".open-photo").click();
+  const viewer = left.locator(".photo-viewer");
+  await expect(viewer.locator("img")).toBeVisible();
+  await viewer.locator("img").click();
+  await expect(viewer.locator(".zoomed")).toBeVisible();
+  await left.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
   await expect(left.locator(".profile-heading p")).toHaveText(about);
   await left.keyboard.press("Escape");
   await left.locator(".row").click();

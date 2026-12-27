@@ -115,3 +115,25 @@
   overflow: auto;
   white-space: pre-wrap;
 }
+
+.room-ai {
+  flex: 1 0 100%;
+  min-width: 0;
+  background: var(--soft);
+  border-radius: 18px;
+  padding: 10px 14px;
+}
+.room-ai summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.room-ai small {
+  display: block;
+  margin: 10px 0;
+}
+.room-ai-result p {
+  max-height: 25dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
