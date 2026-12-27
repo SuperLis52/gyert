@@ -2,6 +2,7 @@ import { packAI, unpackAI } from "./vault.js";
 import { t } from "./ru.js";
 // Static paths only. User input is always inserted as text nodes.
 const glyphs = {
+  smile: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 14q4 6 8 0M9 9h.1M15 9h.1",
   ai: "M11 3 14 10 21 13 14 16 11 23 8 16 1 13 8 10Z M19 2v6m-3-3h6",
   feed: "M3 9h18v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM3 9V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v3M7 3l3 6m4-6 3 6m-7 3 5 3-5 3z",
   heart: "M12 21 3.8 13A5.8 5.8 0 1 1 12 4.9 5.8 5.8 0 1 1 20.2 13Z",
@@ -338,4 +339,66 @@ function openChoice(select) {
   select.closest("main")?.append(popup);
   popup.showModal();
   popup.querySelector('[aria-pressed="true"]')?.focus();
+}
+
+export function emojiGrid(pick) {
+  const groups = [
+    [
+      "Лица",
+      "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😋 😛 😜 🤪 🤨 🧐 🤓 😎 🥳 😏 🥹 😔 😢 😭 😤 😡 🤯 🫠 🥶 😱 🤗 🤭 🤫 🤔 🫡 😶 😴 🤤 🤮 🤡 💀",
+    ],
+    [
+      "Жесты",
+      "👍 👎 👏 🙌 🤝 🙏 💪 👋 🤙 🤘 👌 🤌 🫶 ✌️ 🤞 🫰 ☝️ 👀 💅 🤦 🤷 👊 🫂 👐 💋",
+    ],
+    [
+      "Сердца",
+      "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 🩷 🩵 🩶 💔 ❤️‍🔥 💕 💞 💓 💗 💖 💘 💝 💟 😻 🥰",
+    ],
+    [
+      "Разное",
+      "🔥 🎉 💯 ✨ ⚡ 🌈 🌙 ☀️ ❄️ ☁️ 🍀 🌺 🌹 🐱 🐶 🦊 🐻 🐼 🐸 🐥 🦋 🍎 🍕 ☕ 🎧 🎵 🚀 👑 🏆 ✅ ❌ 💡",
+    ],
+  ];
+  const tabs = div("emoji-tabs"),
+    grid = div("emoji-grid");
+  function choose(i) {
+    Array.from(tabs.children).forEach((b, j) =>
+      b.setAttribute("aria-pressed", String(i === j)),
+    );
+    grid.replaceChildren(
+      ...groups[i][1]
+        .split(" ")
+        .map((s) => button(s, () => pick(s), "emoji-pick")),
+    );
+    grid.scrollTop = 0;
+  }
+  groups.forEach(([label], i) => tabs.append(button(label, () => choose(i))));
+  choose(0);
+  return div("emoji-palette", tabs, grid);
+}
+export function emojiInput(input, dialog) {
+  return icon(
+    "smile",
+    () => {
+      const start = input.selectionStart,
+        end = input.selectionEnd;
+      dialog.replaceChildren(
+        div(
+          "top",
+          text("h2", "Эмодзи"),
+          icon("close", () => dialog.close()),
+        ),
+        emojiGrid((s) => {
+          dialog.close();
+          input.focus();
+          input.setRangeText(s, start, end, "end");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }),
+      );
+      dialog.showModal();
+    },
+    "emoji-trigger",
+    "Эмодзи",
+  );
 }

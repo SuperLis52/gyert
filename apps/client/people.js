@@ -186,6 +186,75 @@ export function createPeople({
     dialog.scrollTop = 0;
     return problem;
   }
+  function qrButton(p) {
+    return action(
+      "QR-код",
+      async () => {
+        const { default: qr } = await (import.meta.url.startsWith("file:")
+          ? import("qrcode-generator")
+          : import("./qr.mjs"));
+        const link = "https://gyert.ru/" + p.username;
+        const code = qr(0, "M");
+        code.addData(link);
+        code.make();
+        const n = code.getModuleCount(),
+          size = (n + 8) * 12;
+        const canvas = el("canvas", {
+          width: size,
+          height: size,
+          ariaLabel: link,
+        });
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = "#080a10";
+        for (let y = 0; y < n; y++)
+          for (let x = 0; x < n; x++)
+            if (code.isDark(y, x))
+              ctx.fillRect((x + 4) * 12, (y + 4) * 12, 12, 12);
+        const card = el("dialog", { className: "qr-screen" });
+        const download = el(
+          "a",
+          {
+            download: "Gyert-" + p.username + ".png",
+            href: canvas.toDataURL(),
+            className: "secondary",
+          },
+          "Сохранить PNG",
+        );
+        card.append(
+          div(
+            "top",
+            icon("back", () => card.close()),
+            text("h2", "QR-код профиля"),
+          ),
+          div("qr-card", canvas, text("strong", "@" + p.username)),
+          text("small", link),
+          copy(link, "Скопировать ссылку"),
+          download,
+        );
+        if (navigator.share)
+          card.append(
+            button(
+              "Поделиться",
+              async () => {
+                try {
+                  await navigator.share({ title: "Gyert", url: link });
+                } catch (e) {
+                  if (e.name !== "AbortError")
+                    card.append(text("small", "Скопируй ссылку вручную."));
+                }
+              },
+              "primary",
+            ),
+          );
+        card.onclose = () => card.remove();
+        dialog.append(card);
+        card.showModal();
+      },
+      "qr-open",
+    );
+  }
   function myHeader() {
     const links = div(
       "account-links",
@@ -197,6 +266,7 @@ export function createPeople({
       );
     return [
       identity(self),
+      qrButton(self),
       el(
         "details",
         { className: "share-profile" },
@@ -777,6 +847,7 @@ export function createPeople({
       verifyCallback ? "Настройки чата" : "Профиль",
       verifyCallback ? null : contacts,
       identity(p),
+      qrButton(p),
 
       verifyCallback
         ? button(

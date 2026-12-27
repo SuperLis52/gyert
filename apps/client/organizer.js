@@ -1,4 +1,4 @@
-import { button, div, el, icon, symbol, text } from "./ui.js";
+import { copy, button, div, el, icon, symbol, text } from "./ui.js";
 
 const pgp = await (import.meta.url.startsWith("file:")
   ? import("openpgp")
@@ -436,7 +436,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
       rows: 3,
       ariaLabel: "Текст для себя",
     });
-    const issue = text("small", "", "error");
+    const warning = text("small", "", "error");
     const list = div("org-notes");
     const search = el("input", {
       type: "search",
@@ -455,6 +455,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
             div(
               "org-entry",
               text("small", new Date(n.time).toLocaleString("ru")),
+              copy(n.body, "Копировать"),
               button(
                 "Удалить",
                 () => {
@@ -492,12 +493,12 @@ export function organizer({ me, dialog, chats, changed, open }) {
       "Избранное",
       text("small", localHint),
       input,
-      issue,
+      warning,
       button(
         "Сохранить текст",
         () => {
           if (!input.value.trim() || [...input.value].length > 4000) {
-            issue.textContent = "Введи от 1 до 4000 символов.";
+            warning.textContent = "Введи от 1 до 4000 символов.";
             return;
           }
           const body = input.value;
@@ -518,6 +519,8 @@ export function organizer({ me, dialog, chats, changed, open }) {
     );
   }
   return {
+    manage,
+    saved,
     bar,
     reset: () => choose(""),
     filter,

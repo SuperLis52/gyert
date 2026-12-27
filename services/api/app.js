@@ -145,6 +145,13 @@ export async function createApp(pool, env) {
       asset("gyert-" + size + ".png", "image/png"),
     );
   app.get(
+    "/qr.mjs",
+    asset(
+      "../../node_modules/qrcode-generator/dist/qrcode.mjs",
+      "text/javascript",
+    ),
+  );
+  app.get(
     "/openpgp.mjs",
     asset("../../node_modules/openpgp/dist/openpgp.min.mjs", "text/javascript"),
   );

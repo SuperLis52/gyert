@@ -556,6 +556,18 @@ async function run() {
   await left.setViewportSize({ width: 360, height: 580 });
   await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
+  if (ci) {
+    stage = "profile-qr";
+    await left.locator(".qr-open").click();
+    await expect(left.locator(".qr-card canvas")).toBeVisible({ timeout });
+    await expect(left.locator(".qr-screen small")).toContainText(
+      "https://gyert.ru/",
+    );
+    await left.keyboard.press("Escape");
+    await left.locator(".settings-search").fill("Папки");
+    await expect(left.locator(".edit-profile")).toBeHidden();
+    await left.locator(".settings-search").fill("");
+  }
   stage = "profile-photo";
   const picture = {
     name: "portrait.png",

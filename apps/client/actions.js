@@ -1,4 +1,4 @@
-import { copy, button, div, el, icon, text } from "./ui.js";
+import { emojiGrid, copy, button, div, el, icon, text } from "./ui.js";
 
 const key = (owner, nonce) => owner + "/" + nonce;
 const ref = (m) => key(m.sender_id, m.client_message_id);
@@ -335,7 +335,16 @@ export function chatActions({
           return b;
         }),
       ),
-      div("custom-react", other, custom),
+      el(
+        "details",
+        { className: "more-reactions" },
+        text("summary", "Ещё реакции"),
+        emojiGrid((s) => {
+          react(m, s);
+          close();
+        }),
+        div("custom-react", other, custom),
+      ),
       button(
         "Ответить",
         () => {

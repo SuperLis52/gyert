@@ -37,6 +37,7 @@ import {
   date,
   clock,
   bubble,
+  emojiInput,
 } from "./ui.js";
 
 const root = document.querySelector("#root");
@@ -658,6 +659,12 @@ function messenger(user, me) {
         text("h2", "Профиль", "settings-heading"),
         icon("close", () => dialog.close()),
       ),
+      el("input", {
+        type: "search",
+        className: "settings-search",
+        placeholder: "Поиск по настройкам",
+        ariaLabel: "Поиск по настройкам",
+      }),
       people.dashboard(),
       el(
         "label",
@@ -799,6 +806,43 @@ function messenger(user, me) {
         "secondary danger",
       ),
     );
+    const menu = dialog.querySelector(".people-menu");
+    function shortcut(glyph, label, fn) {
+      const b = icon(glyph, () => fn(), "people-link shortcut", label);
+      b.append(text("span", label), text("span", "›"));
+      return b;
+    }
+    menu.querySelector(".profile-summary").after(
+      shortcut("bookmark", "Избранное", org.saved),
+      shortcut("folder", "Папки с чатами", org.manage),
+      shortcut("privacy", "Устройства", () => {
+        const group = dialog.querySelector(
+          ".account-group:has(.security-panel)",
+        );
+        if (group) {
+          group.open = true;
+          group.scrollIntoView({ block: "start" });
+        }
+      }),
+    );
+    const filter = dialog.querySelector(".settings-search");
+    const noMatches = text("small", "Ничего не найдено");
+    noMatches.hidden = true;
+    filter.after(noMatches);
+    filter.oninput = () => {
+      const q = filter.value.trim().toLowerCase();
+      let count = 0;
+      for (const row of dialog.querySelectorAll(
+        ".people-link,.account-group,.preview-toggle",
+      )) {
+        row.hidden = !(row.querySelector("summary") || row).textContent
+          .toLowerCase()
+          .includes(q);
+        if (!row.hidden) count++;
+      }
+      menu.querySelector(".profile-summary").hidden = Boolean(q);
+      noMatches.hidden = count > 0;
+    };
     dialog.onclose = () => {
       dialog.querySelectorAll('input[type="password"]').forEach((input) => {
         input.value = "";
@@ -1485,6 +1529,7 @@ function messenger(user, me) {
       files.picker,
       files.attach,
       input,
+      emojiInput(input, dialog),
       voiceButton(dialog, files, problem),
       circleButton(dialog, files),
       send,
