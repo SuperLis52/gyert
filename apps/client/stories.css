@@ -214,3 +214,15 @@ dialog.story-sheet[open] {
     max-height: 84px;
   }
 }
+
+.story-audience {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--tint);
+  color: var(--ink);
+}
+.story-recipients label[hidden] {
+  display: none;
+}
