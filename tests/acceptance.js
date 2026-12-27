@@ -1,3 +1,4 @@
+import jsQR from "jsqr";
 // No traces/screenshots, no printing form values or request details.
 import { chromium, firefox, expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -560,6 +561,18 @@ async function run() {
     stage = "profile-qr";
     await left.locator(".qr-open").click();
     await expect(left.locator(".qr-card canvas")).toBeVisible({ timeout });
+    const pixels = await left.locator(".qr-card canvas").evaluate((canvas) => {
+      const ctx = canvas.getContext("2d");
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      return { size: canvas.width, bytes: Array.from(data) };
+    });
+    const rgba = new Uint8ClampedArray(pixels.bytes);
+    const mid = 2 * pixels.size * (pixels.size + 1);
+    assert.ok(rgba[mid + 2] > rgba[mid] + 25);
+    assert.equal(
+      jsQR(rgba, pixels.size, pixels.size)?.data,
+      "https://gyert.ru/" + a.username,
+    );
     await expect(left.locator(".qr-screen small")).toContainText(
       "https://gyert.ru/",
     );

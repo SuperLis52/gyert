@@ -34,6 +34,7 @@
     "fake-indexeddb": "6.2.9",
     "globals": "17.15.1",
     "jsdom": "31.3.0",
+    "jsqr": "1.4.0",
     "prettier": "3.10.3",
     "yaml": "2.9.1"
   }

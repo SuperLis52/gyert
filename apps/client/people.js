@@ -194,7 +194,7 @@ export function createPeople({
           ? import("qrcode-generator")
           : import("./qr.mjs"));
         const link = "https://gyert.ru/" + p.username;
-        const code = qr(0, "M");
+        const code = qr(0, "H");
         code.addData(link);
         code.make();
         const n = code.getModuleCount(),
@@ -212,6 +212,37 @@ export function createPeople({
           for (let x = 0; x < n; x++)
             if (code.isDark(y, x))
               ctx.fillRect((x + 4) * 12, (y + 4) * 12, 12, 12);
+        // Keep a full four-module quiet zone. The central badge is part of the PNG.
+        const logo = el("img", { src: "/mark.svg", alt: "" });
+        try {
+          await logo.decode();
+          const center = size / 2;
+          const radius = n >= 37 ? 48 : 36;
+          ctx.save();
+          ctx.translate(center, center);
+          function disk(r, fill) {
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fillStyle = fill;
+            ctx.fill();
+          }
+          disk(radius + 7, "#fff");
+          const ink = ctx.createLinearGradient(
+            -radius,
+            -radius,
+            radius,
+            radius,
+          );
+          ink.addColorStop(0, "#17598c");
+          ink.addColorStop(0.55, "#08244d");
+          ink.addColorStop(1, "#040e21");
+          disk(radius, ink);
+          const edge = radius * 0.89;
+          ctx.drawImage(logo, -edge, -edge, edge * 2, edge * 2);
+          ctx.restore();
+        } catch {
+          // Keep the original QR usable if the logo is unavailable.
+        }
         const card = el("dialog", { className: "qr-screen" });
         const download = el(
           "a",
