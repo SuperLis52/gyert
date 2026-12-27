@@ -214,7 +214,7 @@ export function rooms({ dialog, request, channel }) {
         output.textContent = "Готовлю текст…";
         try {
           const { reply } = await request("assistant", {
-            text: prompt + ". До 2000 символов. Только итоговый текст.\n" + body,
+            text: prompt + ". До 2000 знаков, без пояснений.\n" + body,
             recent: [],
           });
           if (!current(output)) return;
