@@ -375,42 +375,45 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     return { ok: true };
   });
 
-  // Only a signed, self-encrypted book leaves the client. Never index numbers.
-  const phones = contacts + "/phone-book";
-  app.get(phones, secured, async (r) => {
-    const { rows } = await pool.query(
-      "SELECT revision,armor FROM phone_books WHERE owner=$1",
-      [r.user.id],
-    );
-    return rows[0] ?? { revision: null, armor: null };
-  });
-  app.post(phones, { ...secured, bodyLimit: 140000 }, async (r) => {
-    const owner = r.user.id;
-    limit("phone-book:" + owner, 12);
-    const { revision, armor } = payload(r.body, ["revision", "armor"]);
-    if (revision !== null) uuid(revision);
-    check(typeof armor === "string" || (armor === null && revision !== null));
-    return locked(pool, owner, async (c) => {
-      await privateEnvelope(c, owner, armor);
-      const { rows } =
-        armor === null
-          ? await c.query(
-              "DELETE FROM phone_books WHERE owner=$1 AND revision=$2 RETURNING NULL AS revision",
-              [owner, revision],
-            )
-          : revision === null
-            ? await c.query(
-                "INSERT INTO phone_books(owner,armor) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING revision",
-                [owner, armor],
-              )
-            : await c.query(
-                "UPDATE phone_books SET armor=$3, revision=gen_random_uuid() WHERE owner=$1 AND revision=$2 RETURNING revision",
-                [owner, revision, armor],
-              );
-      check(rows.length, 409);
-      return rows[0];
+  for (const [path, table] of [
+    [contacts + "/phone-book", "phone_books"],
+    ["/api/v1/assistant/history", "assistant_history"],
+  ]) {
+    app.get(path, secured, async (r) => {
+      const { rows } = await pool.query(
+        `SELECT revision,armor FROM ${table} WHERE owner=$1`,
+        [r.user.id],
+      );
+      return rows[0] ?? { revision: null, armor: null };
     });
-  });
+    app.post(path, { ...secured, bodyLimit: 140000 }, async (r) => {
+      const owner = r.user.id;
+      limit(path + ":" + owner, table === "phone_books" ? 12 : 24);
+      const { revision, armor } = payload(r.body, ["revision", "armor"]);
+      if (revision !== null) uuid(revision);
+      check(typeof armor === "string" || (armor === null && revision !== null));
+      return locked(pool, owner, async (c) => {
+        await privateEnvelope(c, owner, armor);
+        const { rows } =
+          armor === null
+            ? await c.query(
+                `DELETE FROM ${table} WHERE owner=$1 AND revision=$2 RETURNING NULL AS revision`,
+                [owner, revision],
+              )
+            : revision === null
+              ? await c.query(
+                  `INSERT INTO ${table}(owner,armor) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING revision`,
+                  [owner, armor],
+                )
+              : await c.query(
+                  `UPDATE ${table} SET armor=$3, revision=gen_random_uuid() WHERE owner=$1 AND revision=$2 RETURNING revision`,
+                  [owner, revision, armor],
+                );
+        check(rows.length, 409);
+        return rows[0];
+      });
+    });
+  }
   app.post(contacts + "/import", secured, async (r) => {
     const owner = r.user.id;
     limit("import:" + owner, 6);

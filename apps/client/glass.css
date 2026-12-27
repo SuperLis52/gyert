@@ -908,7 +908,7 @@ aside .dock {
 .shell:has(dialog[open] :is(.settings-heading, .contact-search)) .dock:before {
   transform: translateX(300%);
 }
-.shell:has(.ai-sheet[open]) .dock:before {
+.shell:has(.ai-log) .dock:before {
   transform: translateX(200%);
 }
 .dock .dock-tab {
@@ -1366,7 +1366,7 @@ dialog.choice-menu[open] {
   content: "✓";
   float: right;
 }
-dialog.ai-sheet[open] {
+dialog.ai-log {
   width: min(540px, 94vw);
   height: 85dvh;
   background: var(--surface);
@@ -1406,4 +1406,111 @@ dialog.ai-sheet[open] {
 .story-recipients .secondary {
   width: 100%;
   margin-bottom: 6px;
+}
+.ai-contact {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ink);
+}
+.ai-contact img {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--shine);
+  padding: 9px;
+}
+.ai-contact:hover,
+.shell:has(.ai-log) .ai-contact {
+  background: var(--tint);
+}
+.panel .ai-log {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 16px max(14px, calc((100% - 800px) / 2));
+  gap: 5px;
+}
+.ai-log > small {
+  align-self: center;
+  max-width: 44ch;
+  text-align: center;
+  padding: 9px 15px;
+  border-radius: 18px;
+  background: var(--haze);
+  color: var(--sub);
+}
+.panel .ai-log p {
+  max-width: 86%;
+  margin: 0;
+  line-height: 1.42;
+  user-select: text;
+}
+.ai-log .ai-own {
+  align-self: flex-end;
+}
+.ai-log + .composer {
+  display: flex;
+  align-items: center;
+  padding: 6px 8px 6px 16px;
+}
+.ai-log + .composer textarea {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+}
+.ai-log + .composer button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  padding: 9px;
+}
+@media (max-width: 760px) {
+  :root[data-theme="dark"] {
+    --bg: #0e0e10;
+    --surface: #141416;
+    --paper: #1c1c1e;
+    --group: #242426;
+    --soft: #262628;
+    --sub: #aaaab1;
+    --accent: #56adff;
+    --haze: #202023db;
+  }
+  .shell aside > .top {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+  .shell aside > .top button {
+    border-radius: 50%;
+    background: var(--soft);
+  }
+  .shell aside .row {
+    border-radius: 0;
+    padding-block: 8px;
+  }
+  .shell aside .row .avatar {
+    width: 52px;
+    height: 52px;
+  }
+  .shell aside .row .summary {
+    position: relative;
+  }
+  .shell aside .row .summary:after {
+    content: "";
+    position: absolute;
+    bottom: -12px;
+    left: 0;
+    right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .shell .dock {
+    border-radius: 36px;
+    backdrop-filter: blur(32px) saturate(155%);
+  }
 }

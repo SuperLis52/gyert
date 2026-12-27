@@ -1,3 +1,4 @@
+import { packAI, unpackAI } from "./vault.js";
 import { t } from "./ru.js";
 // Static paths only. User input is always inserted as text nodes.
 const glyphs = {
@@ -167,100 +168,143 @@ export function bubble(m, user, reply, quote) {
     ),
   );
 }
-export function assistantChat(root, request) {
-  const log = div("ai-log");
-  const entries = [];
-  const input = el("textarea", {
-    rows: 2,
-    placeholder: "Напиши GyertAI",
-    maxLength: 3000,
-  });
-  const send = button(
-    "Отправить",
-    async () => {
-      const value = input.value.trim();
-      if (!value || send.disabled) return;
-      send.disabled = true;
-      input.value = "";
-      const wait = text("p", "Думаю…");
-      log.append(text("p", value, "ai-own"), wait);
-      log.scrollTop = log.scrollHeight;
-      try {
-        const recent = entries
-          .slice(-8)
-          .map((x) => ({ ...x, content: x.content.slice(0, 800) }));
-        const data = await request("assistant", { text: value, recent });
-        entries.push(
-          { role: "user", content: value },
-          { role: "assistant", content: data.reply },
-        );
-        wait.textContent = data.reply;
-        wait.after(
-          button(
-            "Скопировать",
-            async (e) => {
-              const b = e.currentTarget;
-              try {
-                await navigator.clipboard.writeText(data.reply);
-                b.textContent = "Скопировано";
-              } catch {
-                b.textContent = "Выдели текст ответа";
-              }
-            },
-            "ai-copy",
-          ),
-        );
-      } catch (e) {
-        wait.textContent =
-          e.status === 429
-            ? "Лимит запросов. Попробуй позже."
-            : "GyertAI недоступен. Повтори отправку.";
-        if (!input.value) input.value = value;
-      } finally {
-        send.disabled = false;
-        wait.scrollIntoView({ block: "nearest" });
-      }
-    },
-    "primary",
-  );
-  const sheet = el(
-    "dialog",
-    { className: "ai-sheet" },
-    div(
-      "top",
-      mark(),
-      text("h2", "GyertAI"),
-      icon("close", () => sheet.close(), "icon", "Закрыть"),
-    ),
-    text(
-      "small",
-      "Временный чат. GyertAI получит твой запрос и последние реплики этого чата. Не отправляй пароли и личные данные.",
-    ),
-    log,
-    input,
-    send,
-    button(
-      "Очистить чат",
-      () => {
-        if (!send.disabled) {
-          entries.length = 0;
-          log.replaceChildren();
-          input.value = "";
-        }
-      },
-      "secondary",
-    ),
-  );
-  input.onkeydown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      send.click();
+export function assistantChat(panel, request, me) {
+  const path = "assistant/history";
+  let busy = false,
+    current;
+  return function show() {
+    const log = div("history ai-log"),
+      input = el("textarea", {
+        rows: 1,
+        placeholder: "Сообщение",
+        maxLength: 3000,
+      }),
+      status = text("small", "Загрузка…"),
+      send = icon("send", submit, "primary", "Отправить"),
+      clear = button("Очистить", erase, "ai-copy");
+    const controls = div("composer", input, send);
+    panel.replaceChildren(
+      div(
+        "top",
+        icon("back", () => history.back()),
+        mark(),
+        div("summary", text("strong", "GyertAI"), status),
+        clear,
+      ),
+      log,
+      controls,
+    );
+    let revision = null,
+      rows = [];
+    function lock(on) {
+      send.disabled = clear.disabled = input.disabled = on;
     }
-  };
-  sheet.onclose = () => sheet.remove();
-  return () => {
-    root.append(sheet);
-    sheet.showModal();
+    function draw() {
+      log.replaceChildren(
+        text(
+          "small",
+          "GyertAI получает запрос и до восьми предыдущих реплик. Сохраняются последние 50 пар сообщений в пределах 89 КБ.",
+        ),
+      );
+      for (const row of rows)
+        log.append(
+          text("p", row.content, row.role === "user" ? "ai-own" : "ai-answer"),
+        );
+      log.scrollTop = log.scrollHeight;
+    }
+    current = load;
+    async function load() {
+      lock(true);
+      if (busy) {
+        status.textContent = "Синхронизация…";
+        return;
+      }
+      try {
+        const snapshot = await request(path);
+        rows = snapshot.armor ? await unpackAI(me, snapshot.armor) : [];
+        revision = snapshot.revision;
+        draw();
+        status.textContent = "Ассистент";
+        lock(false);
+      } catch {
+        status.textContent = "История недоступна";
+        log.replaceChildren(button("Повторить", load, "secondary"));
+      }
+    }
+    async function save(next) {
+      const armor = next.length ? await packAI(me, next) : null;
+      if (armor || revision)
+        revision = (await request(path, { revision, armor })).revision;
+      rows = next;
+      draw();
+      status.textContent = "Ассистент";
+    }
+    function done() {
+      busy = false;
+      lock(false);
+      if (current !== load) current();
+    }
+    async function erase() {
+      if (
+        busy ||
+        !window.confirm("Удалить историю GyertAI на всех устройствах?")
+      )
+        return;
+      busy = true;
+      lock(true);
+      try {
+        await save([]);
+      } catch {
+        status.textContent = "Не удалено. Открой чат заново.";
+      } finally {
+        done();
+      }
+    }
+    async function submit() {
+      const value = input.value.trim();
+      if (!value || busy || send.disabled) return;
+      busy = true;
+      lock(true);
+      input.value = "";
+      status.textContent = "Печатает…";
+      log.append(text("p", value, "ai-own"));
+      log.scrollTop = log.scrollHeight;
+      let reply;
+      try {
+        ({ reply } = await request("assistant", {
+          text: value,
+          recent: rows
+            .slice(-8)
+            .map((x) => ({ role: x.role, content: x.content.slice(0, 800) })),
+        }));
+        await save([
+          ...rows,
+          { role: "user", content: value },
+          { role: "assistant", content: reply },
+        ]);
+      } catch (e) {
+        if (reply) {
+          log.append(text("p", reply, "ai-answer"));
+          status.textContent =
+            "Ответ не сохранён. Скопируй его и открой чат заново.";
+        } else {
+          draw();
+          input.value = value;
+          status.textContent =
+            e.status === 429 ? "Лимит запросов" : "Не удалось отправить";
+        }
+      } finally {
+        done();
+        if (input.isConnected) input.focus();
+      }
+    }
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submit();
+      }
+    };
+    load();
   };
 }
 function openChoice(select) {

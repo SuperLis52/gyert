@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mayMessage } from "../services/api/profiles.js";
 import {
   readBook,
+  packAI,
+  unpackAI,
   protectBook,
   protectPortrait,
   readPortrait,
@@ -229,6 +231,28 @@ export async function testProfiles({
     },
   );
 
+  await t.test(
+    "assistant history is private, signed, versioned and removable",
+    async () => {
+      const route = "assistant/history",
+        messages = [{ role: "user", content: "private test" }],
+        armor = await packAI(alice, messages);
+      assert.ok(!armor.includes("private test"));
+      await api(route, b.cookie, { armor, revision: null }, 400);
+      const { revision } = (
+        await api(route, a.cookie, { armor, revision: null })
+      ).data;
+      assert.equal((await api(route, b.cookie)).data.armor, null);
+      assert.deepEqual(
+        await unpackAI(alice, (await api(route, a.cookie)).data.armor),
+        messages,
+      );
+      await assert.rejects(unpackAI(bob, armor));
+      await api(route, a.cookie, { armor, revision: null }, 409);
+      await api(route, a.cookie, { armor: null, revision });
+      assert.equal((await api(route, a.cookie)).data.armor, null);
+    },
+  );
   await t.test(
     "phone books are signed, scoped to one account and protect concurrent edits",
     async () => {

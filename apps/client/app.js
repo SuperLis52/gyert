@@ -291,6 +291,10 @@ function messenger(user, me) {
         history.back();
         return;
       }
+      if (panel.querySelector(".ai-log")) {
+        history.back();
+        return;
+      }
       search.value = "";
       searchId++;
       found.replaceChildren();
@@ -420,7 +424,22 @@ function messenger(user, me) {
   });
   const stories = createStories({ root, user, people, request });
   side.insertBefore(stories.bar, org.bar);
-  const openAssistant = assistantChat(root, request);
+  const showAI = assistantChat(panel, request, me);
+  function openAssistant() {
+    if (feed.showing()) {
+      feed.close();
+      history.replaceState(null, "", "/");
+    }
+    if (panel.querySelector(".ai-log")) return;
+    if (!active) {
+      savedScroll = list.scrollTop;
+      history.pushState({ chat: true }, "", "/");
+    }
+    active = null;
+    root.classList.add("opened");
+    showAI();
+    drawList();
+  }
   const reloadPeople = () =>
     people.load().catch((e) => {
       if (!closed) err.textContent = errorText(e);
@@ -928,7 +947,17 @@ function messenger(user, me) {
         value?.toLocaleLowerCase(t.locale).includes(term),
       );
     });
+    const ai = button("", openAssistant, "ai-contact");
+    ai.append(
+      mark(),
+      div(
+        "summary",
+        text("strong", "GyertAI"),
+        text("span", "Ассистент", "snippet"),
+      ),
+    );
     list.replaceChildren(
+      ...(!term || "gyertai".includes(term) ? [ai] : []),
       ...results.map((row) => {
         const line = button(
           "",
@@ -1008,7 +1037,7 @@ function messenger(user, me) {
     found.replaceChildren();
     try {
       const value = clean(search).replace(
-          /^https:\/\/gyert\.(?:onrender\.com|ru)\/u\//i,
+          /^https:\/\/gyert\.(?:onrender\.com|ru)\/(?:u\/)?(?!(?:id\/))/i,
           "",
         ),
         match =
@@ -1139,7 +1168,7 @@ function messenger(user, me) {
       feed.close();
       history.replaceState(null, "", "/");
     }
-    if (!active) {
+    if (!active && !panel.querySelector(".ai-log")) {
       savedScroll = list.scrollTop;
       history.pushState({ chat: true }, "", "/");
     }

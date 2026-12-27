@@ -41,6 +41,25 @@ export async function createApp(pool, env) {
   };
   app.addHook("preClose", async () => events.stop());
   app.addHook("onRequest", async (r, reply) => {
+    const sub = /^([a-z][a-z0-9]{0,31})\.gyert\.ru$/.exec(r.headers.host);
+    if (
+      settings.origin === "https://gyert.onrender.com" &&
+      sub &&
+      r.url === "/" &&
+      ["GET", "HEAD"].includes(r.method) &&
+      /^(dev|[a-z][a-z0-9]{4,31})$/.test(sub[1]) &&
+      ![
+        "admin",
+        "support",
+        "security",
+        "privacy",
+        "legal",
+        "terms",
+        "about",
+        "frequency",
+      ].includes(sub[1])
+    )
+      return reply.redirect("https://gyert.ru/" + sub[1]);
     const host =
       settings.origin === "https://gyert.onrender.com" &&
       r.headers.host === "gyert.ru"

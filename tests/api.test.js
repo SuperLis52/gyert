@@ -860,6 +860,16 @@ test("Gyert hosts enforce independent origins", async (t) => {
     },
   );
   t.after(() => app.close());
+  const redirect = await app.inject({
+    url: "/",
+    headers: { host: "dev.gyert.ru" },
+  });
+  assert.equal(redirect.headers.location, "https://gyert.ru/dev");
+  assert.equal(
+    (await app.inject({ url: "/api/v1/me", headers: { host: "dev.gyert.ru" } }))
+      .statusCode,
+    403,
+  );
   for (const host of ["gyert.ru", "gyert.onrender.com"]) {
     for (const source of [
       "gyert.ru",

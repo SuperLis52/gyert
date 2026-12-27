@@ -189,7 +189,7 @@ export function createPeople({
   function myHeader() {
     const links = div(
       "account-links",
-      copy(location.origin + "/u/" + self.username, "Ссылка по @имени"),
+      copy(location.origin + "/" + self.username, "Ссылка по @имени"),
     );
     if (self.number)
       links.append(
@@ -389,6 +389,17 @@ export function createPeople({
     const shareName = nicknameSwitch(
       Boolean(p.public_nickname) || (!p.nickname && p.visibility !== "nobody"),
     );
+    const visibility = el(
+      "select",
+      { ariaLabel: t.visibleTo },
+      ...["everyone", "contacts", "nobody"].map((v) =>
+        el(
+          "option",
+          { value: v, selected: v === p.visibility },
+          v === "contacts" ? "Мои контакты" : t[v],
+        ),
+      ),
+    );
     const bio = el("textarea", {
       name: "bio",
       rows: 5,
@@ -433,6 +444,7 @@ export function createPeople({
           ...(withPhoto ? { avatar: photo } : {}),
           nickname: nickname.value,
           public_nickname: shareName.input.checked,
+          visibility: visibility.value,
           bio: about,
         });
         if (btn.isConnected && dialog.open) back();
@@ -548,6 +560,7 @@ export function createPeople({
               ),
             ),
             shareName.node,
+            el("label", {}, t.visibleTo, visibility),
             el(
               "label",
               { className: "bio-editor" },

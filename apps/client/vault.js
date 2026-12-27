@@ -335,3 +335,40 @@ export async function readBook(me, armor) {
     throw Error();
   return entries;
 }
+export async function packAI(me, entries) {
+  const data = () => JSON.stringify(["gyert-assistant-1", me.id, entries]);
+  while (
+    entries.length > 100 ||
+    new TextEncoder().encode(data()).length > 89000
+  )
+    entries.splice(0, 2);
+  return pgp.encrypt({
+    message: await pgp.createMessage({ text: data() }),
+    encryptionKeys: me.pub,
+    signingKeys: me.secret,
+  });
+}
+export async function unpackAI(me, armor) {
+  const { data, signatures } = await pgp.decrypt({
+    message: await pgp.readMessage({ armoredMessage: armor }),
+    decryptionKeys: me.secret,
+    verificationKeys: me.pub,
+    expectSigned: true,
+    config: { maxDecompressedMessageSize: 91000 },
+  });
+  if (signatures.length !== 1) throw Error();
+  await signatures[0].verified;
+  const [tag, id, rows] = JSON.parse(data);
+  if (
+    tag !== "gyert-assistant-1" ||
+    id !== me.id ||
+    !Array.isArray(rows) ||
+    rows.length > 100 ||
+    !rows.every(
+      (x) =>
+        ["user", "assistant"].includes(x.role) && typeof x.content === "string",
+    )
+  )
+    throw Error();
+  return rows;
+}
