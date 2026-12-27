@@ -312,4 +312,46 @@ test("number transfer pins identities, rolls back failures and preserves histori
       .rows[0].user_id,
     ids[0],
   );
+
+  const { cleanAlpha } = await import("../services/api/alphaCleanup.js");
+  await assert.rejects(
+    cleanAlpha(pool, ids[2], "infinity"),
+    /Founder mismatch/,
+  );
+  await pool.query(
+    "INSERT INTO dialogs(lo,hi) SELECT least($1::uuid,$2::uuid),greatest($1::uuid,$2::uuid)",
+    [ids[26], ids[2]],
+  );
+  await pool.query(
+    "INSERT INTO assistant_history(owner,armor) VALUES($1,repeat('x',220))",
+    [ids[26]],
+  );
+  await assert.rejects(
+    cleanAlpha(pool, ids[26], "-infinity"),
+    /Registrations changed/,
+  );
+  await pool.query(
+    "CREATE TABLE prevent_cleanup(id uuid REFERENCES identities); INSERT INTO prevent_cleanup SELECT user_id FROM identities",
+  );
+  await assert.rejects(cleanAlpha(pool, ids[26], "infinity"), /foreign key/);
+  assert.equal((await pool.query("SELECT * FROM dialogs")).rows.length, 1);
+  await pool.query("DROP TABLE prevent_cleanup");
+  assert.equal(await cleanAlpha(pool, ids[26], "infinity"), true);
+  assert.deepEqual((await pool.query("SELECT user_id FROM identities")).rows, [
+    { user_id: ids[26] },
+  ]);
+  assert.equal(
+    (await pool.query("SELECT * FROM gyert_alpha_restore.identities")).rows
+      .length,
+    26,
+  );
+  assert.equal(
+    (await pool.query("SELECT * FROM gyert_alpha_restore.dialogs")).rows.length,
+    1,
+  );
+  await pool.query(
+    "WITH newuser AS (INSERT INTO users(username) VALUES('later') RETURNING id) INSERT INTO identities SELECT id,'example' FROM newuser",
+  );
+  assert.equal(await cleanAlpha(pool, ids[26], "infinity"), false);
+  assert.equal((await pool.query("SELECT * FROM identities")).rows.length, 2);
 });

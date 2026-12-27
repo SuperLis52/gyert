@@ -1,3 +1,4 @@
+import { cleanAlpha } from "./alphaCleanup.js";
 import { transferNumber } from "./transfer.js";
 import { provisionFounder } from "./founder.js";
 import { purgeExpiredAttachments } from "./attachments.js";
@@ -19,6 +20,19 @@ async function start() {
   await migrate(pool);
   await provisionFounder(pool, process.env);
   await transferNumber(pool, process.env.GYERT_NUMBER_TRANSFER);
+  if (
+    process.env.GYERT_ALPHA_CLEANUP === "once-20261227" &&
+    process.env.RENDER_SERVICE_NAME?.toLowerCase() === "gyert"
+  ) {
+    const done = await cleanAlpha(
+      pool,
+      process.env.GYERT_NUMBER_TRANSFER?.split(":")[1],
+      "2026-12-27T15:16:24Z",
+    );
+    console.log(
+      done ? "Alpha cleanup verified" : "Alpha cleanup already complete",
+    );
+  }
   const app = await createApp(pool, process.env);
   const cleanup = setInterval(() => {
     purgeExpiredAttachments(pool).catch(() =>
