@@ -76,17 +76,34 @@ export function rooms(app, { pool, limit }, secured) {
   app.get(path + "/:id", secured, async (r) => {
     limit("room-view:" + r.user.id, 90);
     const info = await room(pool, r);
+    const q = r.query.q ?? "";
+    check(typeof q === "string" && q.length <= 128 && !q.includes("\0"));
     const { rows } = await pool.query(
-      `SELECT p.id,p.seq,p.author=$1 AS mine,p.body,p.created_at,u.username
+      `SELECT p.id,p.seq,p.author=$1 AS mine,p.body,p.created_at,u.username,
+ EXISTS(SELECT FROM room_pins WHERE post=p.id) AS pinned,
+ (SELECT json_agg(x) FROM (
+   SELECT emoji,count(*)::int AS total,bool_or(actor=$1) AS mine FROM room_reactions
+   WHERE post=p.id AND NOT EXISTS(SELECT FROM blocks b WHERE
+   (b.actor=$1 AND b.peer=room_reactions.actor) OR (b.peer=$1 AND b.actor=room_reactions.actor))
+   GROUP BY emoji ORDER BY emoji) x) reactions
  FROM room_posts p JOIN users u ON u.id=p.author
  WHERE room_id=$2 AND p.seq<$3 AND NOT EXISTS(SELECT FROM blocks WHERE
  (actor=$1 AND peer=p.author) OR (actor=p.author AND peer=$1))
  AND NOT EXISTS(SELECT FROM room_reports WHERE post_id=p.id AND actor=$1)
- ORDER BY seq DESC LIMIT 51`,
-      [r.user.id, info.id, cursor(r.query.before)],
+ AND strpos(lower(p.body),lower($4))>0 ORDER BY seq DESC LIMIT 51`,
+      [r.user.id, info.id, cursor(r.query.before), q.trim()],
     );
     return {
       ...info,
+      pin: (
+        await pool.query(
+          `SELECT p.id,p.body FROM room_pins x JOIN room_posts p ON p.id=x.post
+           WHERE x.room=$2 AND p.room_id=$2
+           AND NOT EXISTS(SELECT FROM blocks WHERE actor=$1 AND peer=p.author OR actor=p.author AND peer=$1)
+           AND NOT EXISTS(SELECT FROM room_reports WHERE post_id=p.id AND actor=$1)`,
+          [r.user.id, info.id],
+        )
+      ).rows[0],
       more: rows.length > 50,
       posts: rows.slice(0, 50).reverse(),
     };
@@ -130,6 +147,43 @@ export function rooms(app, { pool, limit }, secured) {
           [info.id],
         );
         return result.rows[0];
+      } else if (action === "react" || action === "pin") {
+        check(action === "pin" ? info.mine : info.joined, 403);
+        const post = uuid(id);
+        const allowed = await db.query(
+          `SELECT FROM room_posts p WHERE room_id=$1 AND id=$3
+           AND NOT EXISTS(SELECT FROM blocks WHERE actor=$2 AND peer=p.author OR actor=p.author AND peer=$2)
+           AND NOT EXISTS(SELECT FROM room_reports WHERE post_id=p.id AND actor=$2)`,
+          [...args, post],
+        );
+        check(allowed.rows.length, 404);
+        if (action === "pin") {
+          check(typeof r.body.enabled === "boolean");
+          if (r.body.enabled)
+            await db.query(
+              "INSERT INTO room_pins VALUES($1,$2) ON CONFLICT(room) DO UPDATE SET post=excluded.post",
+              [info.id, post],
+            );
+          else
+            await db.query("DELETE FROM room_pins WHERE room=$1 AND post=$2", [
+              info.id,
+              post,
+            ]);
+        } else {
+          const emoji = r.body.emoji;
+          if (emoji === null)
+            await db.query(
+              "DELETE FROM room_reactions WHERE post=$1 AND actor=$2",
+              [post, user],
+            );
+          else {
+            check(["❤️", "👍", "🔥", "😂", "👏", "😮"].includes(emoji));
+            await db.query(
+              "INSERT INTO room_reactions VALUES($1,$2,$3) ON CONFLICT(post,actor) DO UPDATE SET emoji=excluded.emoji",
+              [post, user, emoji],
+            );
+          }
+        }
       } else if (action === "remove") {
         const result = await db.query(
           "DELETE FROM room_posts WHERE room_id=$1 AND (author=$2 OR $4) AND id=$3 RETURNING id",

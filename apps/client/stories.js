@@ -260,30 +260,31 @@ export function createStories({ root, user, people, request }) {
           ),
         );
       if (rows.length) {
-        const all = button(
-          "Все взаимные контакты",
-          () => {
-            const boxes = [
-              ...recipients.querySelectorAll("input[type=checkbox]"),
-            ];
-            const value = !boxes
-              .filter((box) => !direct.has(box.value))
-              .every((box) => box.checked);
-            for (const box of boxes) {
-              box.checked = value && !direct.has(box.value);
-              if (box.checked) selected.add(box.value);
-              else selected.delete(box.value);
-            }
-            nonce = crypto.randomUUID();
-            update();
-            all.textContent = value
-              ? "Снять выделение"
-              : "Все взаимные контакты";
-          },
-          "secondary",
+        const audience = el(
+          "select",
+          { ariaLabel: "Аудитория истории", className: "story-audience" },
+          el("option", { value: "manual" }, "Выбрать по списку"),
         );
-        const count = rows.filter((x) => !x.direct).length;
-        if (count && count <= 100) recipients.append(all);
+        for (const [mode, title] of [
+          ["contacts", "Все взаимные контакты"],
+          ["direct", "Только собеседники вне контактов"],
+        ]) {
+          const count = rows.filter((x) => x.direct === (mode === "direct"));
+          if (count.length && count.length <= 100)
+            audience.append(el("option", { value: mode }, title));
+        }
+        audience.onchange = () => {
+          selected.clear();
+          const boxes = recipients.querySelectorAll("input[type=checkbox]");
+          for (const box of boxes) {
+            const group = direct.has(box.value) ? "direct" : "contacts";
+            box.checked = audience.value === group;
+            if (box.checked) selected.add(box.value);
+          }
+          nonce = crypto.randomUUID();
+          update();
+        };
+        recipients.before(audience);
         const filter = el("input", {
           type: "search",
           placeholder: "Найти по нику или @имени",
@@ -305,6 +306,8 @@ export function createStories({ root, user, people, request }) {
             note.textContent = "До 100 зрителей.";
             return;
           }
+          sheet.querySelector(".story-audience").value = "manual";
+          nonce = crypto.randomUUID();
           if (box.checked) selected.add(row.id);
           else selected.delete(row.id);
           update();
@@ -437,10 +440,10 @@ export function createStories({ root, user, people, request }) {
         footer.append(
           like,
           button(
-            "Написать",
+            "Ответить",
             async () => {
               try {
-                await people.openPeer(peer(item));
+                await people.openPeer(peer(item), "Ответ на историю: ");
                 if (current(id)) close();
               } catch (e) {
                 status.textContent = message(e);
@@ -456,6 +459,10 @@ export function createStories({ root, user, people, request }) {
           })
           .catch(() => {});
       }
+      if (index > 0)
+        footer.prepend(
+          button("Назад", () => watch(list, index - 1), "secondary"),
+        );
       if (index < list.length - 1)
         footer.append(
           button("Дальше", () => watch(list, index + 1), "primary"),

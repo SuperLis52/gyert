@@ -169,9 +169,10 @@ export function bubble(m, user, reply, quote) {
     ),
   );
 }
-export function assistantChat(panel, request, me) {
+export function assistantChat(panel, request, me, toDraft) {
   const path = "assistant/history";
   let busy = false,
+    draft = "",
     current;
   return function show() {
     const log = div("history ai-log"),
@@ -179,6 +180,7 @@ export function assistantChat(panel, request, me) {
         rows: 1,
         placeholder: "Сообщение",
         maxLength: 3000,
+        value: draft,
       }),
       status = text("small", "Загрузка…"),
       send = icon("send", submit, "primary", "Отправить"),
@@ -207,12 +209,45 @@ export function assistantChat(panel, request, me) {
           "GyertAI получает запрос и до восьми предыдущих реплик. Сохраняются последние 50 пар сообщений в пределах 89 КБ.",
         ),
       );
-      for (const row of rows)
+      if (!rows.length) {
+        const ideas = div("ai-tools");
+        for (const [label, prefix] of [
+          ["Написать ответ", "Помоги ответить на сообщение: "],
+          ["Перевести", "Переведи на русский: "],
+          ["Сократить", "Сократи текст, сохрани главное: "],
+        ])
+          ideas.append(
+            button(label, () => {
+              if (prefix.length + input.value.length > 3000) return;
+              input.value = prefix + input.value;
+              input.oninput();
+              input.focus();
+            }),
+          );
+        log.append(ideas);
+      }
+      for (const row of rows) {
         log.append(
           text("p", row.content, row.role === "user" ? "ai-own" : "ai-answer"),
         );
+        if (row.role === "assistant")
+          log.append(
+            div(
+              "ai-tools",
+              copy(row.content),
+              toDraft && row.content.length <= 4000
+                ? button("В черновик чата", () => toDraft(row.content))
+                : null,
+            ),
+          );
+      }
       log.scrollTop = log.scrollHeight;
     }
+    input.oninput = () => {
+      draft = input.value;
+      input.rows = Math.min(5, draft.split("\n").length);
+    };
+    input.oninput();
     current = load;
     async function load() {
       lock(true);
@@ -267,6 +302,7 @@ export function assistantChat(panel, request, me) {
       busy = true;
       lock(true);
       input.value = "";
+      input.oninput();
       status.textContent = "Печатает…";
       log.append(text("p", value, "ai-own"));
       log.scrollTop = log.scrollHeight;
@@ -291,6 +327,7 @@ export function assistantChat(panel, request, me) {
         } else {
           draw();
           input.value = value;
+          input.oninput();
           status.textContent =
             e.status === 429 ? "Лимит запросов" : "Не удалось отправить";
         }

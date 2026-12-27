@@ -1874,3 +1874,34 @@ dialog[open]:has(.emoji-palette) {
 .mail-fields small:empty {
   display: none;
 }
+
+.ai-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.ai-tools button {
+  background: var(--haze);
+  color: var(--accent);
+  font-size: 0.84rem;
+  padding: 8px 12px;
+  border-radius: 18px;
+}
+.ai-targets {
+  overflow-y: auto;
+  max-height: 55dvh;
+}
+.ai-targets .row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.portrait-access {
+  display: grid;
+  gap: 8px;
+}
+.portrait-access:empty {
+  display: none;
+}

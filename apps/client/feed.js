@@ -392,7 +392,15 @@ export function createFeed({ root, side, dock, dialog, request, people }) {
     const caption = text("p", item.caption, "reel-caption");
     const by = button("", () => author(item), "reel-by");
     by.append(
-      item.studio ? mark() : avatar(item.nickname || item.username),
+      item.studio
+        ? mark()
+        : !item.channel && people().face
+          ? people().face(
+              item.mine
+                ? people().mine()
+                : people().find(item.publisher, item.username),
+            )
+          : avatar(item.nickname || item.username),
       div(
         "by-copy",
         text("strong", item.nickname || "@" + item.username),

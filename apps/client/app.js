@@ -678,17 +678,64 @@ function messenger(user, me) {
       active?.updateTitle();
       stories.draw();
     },
-    async openPeer(p) {
+    async openPeer(p, draft = "") {
       const row = await request("dialogs", { peer_id: p.id });
       if (!closed) {
         dialog.close();
+        if (draft && !drafts.has(row.id)) drafts.set(row.id, draft);
         open({ ...row, username: p.username, peer_id: p.id });
       }
     },
   });
   const stories = createStories({ root, user, people, request });
   side.insertBefore(stories.bar, org.bar);
-  const showAI = assistantChat(panel, request, me);
+  function toDraft(value) {
+    const targets = div("ai-targets");
+    const filter = el("input", {
+      type: "search",
+      placeholder: "Поиск по чатам",
+      ariaLabel: "Поиск по чатам",
+    });
+    function drawTargets() {
+      const term = clean(filter).toLowerCase();
+      targets.replaceChildren();
+      for (const row of chats) {
+        const p = people.find(row.peer_id, row.username);
+        const label = people.name(p);
+        if (row.blocked) continue;
+        const names = label + " " + row.username;
+        if (!names.toLowerCase().includes(term)) continue;
+        const pick = button(
+          "",
+          () => {
+            if (drafts.get(row.id) && !confirm("Заменить черновик?")) return;
+            drafts.set(row.id, value);
+            dialog.close();
+            open(row);
+          },
+          "row",
+        );
+        pick.append(people.face(p), text("strong", label));
+        targets.append(pick);
+      }
+      if (!targets.children.length)
+        targets.append(text("small", "Нет подходящих чатов"));
+    }
+    filter.oninput = drawTargets;
+    dialog.replaceChildren(
+      div(
+        "top",
+        text("h2", "Выбери чат"),
+        icon("close", () => dialog.close()),
+      ),
+      text("small", "Ответ появится в поле ввода. Отправь его после проверки."),
+      filter,
+      targets,
+    );
+    drawTargets();
+    dialog.showModal();
+  }
+  const showAI = assistantChat(panel, request, me, toDraft);
   function openAssistant() {
     if (feed.showing()) {
       feed.close();

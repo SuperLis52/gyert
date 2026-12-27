@@ -123,7 +123,7 @@ async function directory(pool, viewer, scope, id) {
       : "(book.peer IS NOT NULL OR EXISTS (SELECT 1 FROM members WHERE user_id=$1 AND peer_id=u.id))";
   const { rows } = await pool.query(
     `
-    SELECT u.id,u.username,coalesce(p.nickname,pub.nickname,'') nickname,coalesce(p.bio,'') bio,p.avatar,
+    SELECT u.id,u.username,coalesce(p.nickname,pub.nickname,'') nickname,coalesce(p.bio,'') bio,coalesce(p.avatar,shared.avatar) avatar,
         book.peer IS NOT NULL AS contact ${single ? "" : ",book.private_avatar"}
     FROM users u JOIN identities i ON i.user_id=u.id
     LEFT JOIN contacts book ON book.owner=$1 AND book.peer=u.id
@@ -131,6 +131,9 @@ async function directory(pool, viewer, scope, id) {
       AND (p.user_id=$1 OR p.visibility='everyone' OR
         (p.visibility='contacts' AND EXISTS (SELECT 1 FROM contacts WHERE owner=u.id AND peer=$1)))
       AND NOT EXISTS (SELECT 1 FROM blocks WHERE (actor=$1 AND peer=u.id) OR (actor=u.id AND peer=$1))
+    LEFT JOIN profiles shared ON shared.user_id=u.id AND shared.visibility='contacts'
+      AND EXISTS(SELECT 1 FROM portrait_access WHERE owner=u.id AND viewer=$1)
+      AND NOT EXISTS(SELECT 1 FROM blocks WHERE actor=$1 AND peer=u.id OR actor=u.id AND peer=$1)
     LEFT JOIN profiles pub ON pub.user_id=u.id AND pub.public_nickname AND NOT EXISTS (SELECT 1 FROM blocks WHERE (actor=$1 AND peer=u.id) OR (actor=u.id AND peer=$1))
     WHERE ${where}
     ORDER BY u.username`,
@@ -188,7 +191,7 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
         ) v
         WHERE NOT EXISTS (SELECT 1 FROM blocks WHERE
           (actor=$1 AND peer=v.id) OR (actor=v.id AND peer=$1))
-          AND ($2 OR ($3 AND EXISTS (SELECT 1 FROM contacts WHERE owner=$1 AND peer=v.id))
+          AND ($2 OR ($3 AND (EXISTS (SELECT 1 FROM contacts WHERE owner=$1 AND peer=v.id) OR EXISTS(SELECT 1 FROM portrait_access WHERE owner=$1 AND viewer=v.id)))
             OR (v.id=ANY($4::uuid[]) AND
               coalesce((SELECT visibility FROM profiles WHERE user_id=$1),'contacts')='contacts'))`,
         [
@@ -316,6 +319,39 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     );
     check(person, 404);
     return person;
+  });
+  app.get(profile + "/portraits", secured, async (r) => {
+    const { rows } = await pool.query(
+      "SELECT a.viewer,u.username FROM portrait_access a JOIN users u ON a.viewer=u.id WHERE a.owner=$1 ORDER BY u.username",
+      [r.user.id],
+    );
+    return rows;
+  });
+  app.post(profile + "/portraits", secured, async (r) => {
+    const owner = r.user.id;
+    const viewer = uuid(r.body?.viewer);
+    limit("portrait:" + owner, 30);
+    check(owner !== viewer && typeof r.body.enabled === "boolean");
+    await locked(pool, owner, async (c) => {
+      if (!r.body.enabled) {
+        await c.query(
+          "DELETE FROM portrait_access WHERE owner=$1 AND viewer=$2",
+          [owner, viewer],
+        );
+        return;
+      }
+      const added = await c.query(
+        `INSERT INTO portrait_access(owner,viewer) SELECT $1,id FROM users WHERE id=$2
+         AND EXISTS(SELECT FROM identities WHERE user_id=$2)
+         AND NOT EXISTS(SELECT FROM blocks WHERE actor=$1 AND peer=$2 OR actor=$2 AND peer=$1)
+         AND (SELECT count(*) FROM portrait_access WHERE owner=$1)<100
+         ON CONFLICT DO NOTHING`,
+        [owner, viewer],
+      );
+      check(added.rowCount, 409);
+    });
+    events.publish([owner, viewer], changed);
+    return { ok: true };
   });
   app.get(contacts, secured, (r) => directory(pool, r.user.id, "contacts"));
   app.get("/api/v1/directory", secured, (r) =>
