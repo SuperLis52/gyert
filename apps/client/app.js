@@ -849,7 +849,14 @@ function messenger(user, me) {
         node.replaceChildren(button("Проверить автокопию снова", read));
       }
     }
-    read();
+    queueMicrotask(() => {
+      const group = node.closest("details");
+      if (group)
+        group.ontoggle = () => {
+          if (group.open) read();
+          else node.querySelectorAll("input").forEach((i) => (i.value = ""));
+        };
+    });
     return node;
   }
   function profile() {

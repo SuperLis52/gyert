@@ -1048,7 +1048,21 @@ async function run() {
     await x.close();
     await y.close();
   }
+  stage = "logout";
+  if (ci) {
+    again.on("response", (response) => {
+      if (response.url().endsWith("/auth/logout") || response.status() >= 400)
+        console.log(
+          "logout stage HTTP",
+          response.status(),
+          response.url().endsWith("/auth/logout"),
+        );
+    });
+  }
   await again.locator(".selfname").click();
+  await expect(again.locator("dialog .session").first()).toBeAttached({
+    timeout,
+  });
   await again.locator("dialog .secondary.danger").click();
   await expect(again.locator(".tabs")).toBeVisible({ timeout });
   assert.equal(
