@@ -334,12 +334,13 @@ function publicMode(user, request, preference) {
   shell.hidden = true;
   root.append(roomDialog, shell);
 }
-async function enableSync(me, request, password, state) {
+async function enableSync(me, request, password, state, first = false) {
   const salt = state.salt ?? syncSalt();
   const keys = await deriveSync(password, salt);
   const armor = await syncEnvelope(me, keys.wrap);
   await request("key/sync", {
     password: state.salt ? keys.credential : password,
+    ...(first ? { publicKey: me.pub.armor() } : {}),
     credential: keys.credential,
     salt,
     armor,
@@ -350,10 +351,17 @@ async function chat(user, login) {
   const request = (path, body) => api(path, body, { user: user.id });
   card(text("p", "Открываем ключи…"));
   let me;
-  const sync = await request("key/sync").catch(() => null);
+  let sync;
+  let published = false;
   try {
     try {
-      me = await identity(user.id, request);
+      sync = await request("key/sync");
+      me = await identity(user.id, request, async (fresh) => {
+        if (!login || sync.salt !== login.salt || sync.armor)
+          throw Error("relogin");
+        await enableSync(fresh, request, login.password, sync, true);
+        published = true;
+      });
     } catch (e) {
       if (
         e.message !== "restore" ||
@@ -369,7 +377,13 @@ async function chat(user, login) {
         throw e;
       }
     }
-    if (login && sync && !sync.armor && sync.salt === login.salt) {
+    if (
+      !published &&
+      login &&
+      sync &&
+      !sync.armor &&
+      sync.salt === login.salt
+    ) {
       try {
         await enableSync(me, request, login.password, sync);
       } catch {
@@ -382,6 +396,32 @@ async function chat(user, login) {
       /* Storage disabled */
     }
   } catch (e) {
+    if (e.message !== "restore") {
+      const reason =
+        e.message === "relogin"
+          ? "Чтобы создать зашифрованную копию ключа, войди ещё раз с паролем аккаунта."
+          : e.message === "mismatch" || e.status === 409
+            ? "Ключ на устройстве отличается от серверного. Открой сайт в другом профиле браузера и войди с паролем."
+            : e.name === "SecurityError" || e.name === "QuotaExceededError"
+              ? "Браузер не разрешил сохранить ключ. Проверь доступ к данным сайта и свободное место."
+              : e.status === 400
+                ? "Сервер отклонил ключ. Проверь дату и время устройства и повтори вход."
+                : "Не удалось открыть ключ. Проверь соединение и повтори вход. Данные не удалены.";
+      card(
+        text("h2", "Вход в @" + user.username),
+        text("p", reason),
+        button(
+          "Войти по паролю аккаунта",
+          () => auth(false, user.username),
+          "primary",
+        ),
+        button(t.logout, async () => {
+          await request("auth/logout", {});
+          location.reload();
+        }),
+      );
+      return;
+    }
     if (e.message === "restore") {
       let skip = false;
       try {

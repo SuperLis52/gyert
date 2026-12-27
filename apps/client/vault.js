@@ -30,7 +30,7 @@ function store(name, value) {
     };
   });
 }
-export async function identity(id, request) {
+export async function identity(id, request, firstPublish) {
   const remote = await request("key");
   let local = await store(id);
   if (!local) {
@@ -38,14 +38,19 @@ export async function identity(id, request) {
     const pair = await pgp.generateKey({
       type: "curve25519",
       userIDs: [{ name: id }],
+      date: new Date(
+        Math.min(Date.now(), remote.serverTime ?? Date.now()) - 1000,
+      ),
     });
     local = pair.privateKey;
     await store(id, local);
   }
   const secret = await pgp.readPrivateKey({ armoredKey: local });
   const pub = secret.toPublic();
-  if (!remote.armor) await request("key", { armor: pub.armor() });
-  else if (
+  if (!remote.armor) {
+    if (firstPublish) await firstPublish({ secret, id, pub });
+    else await request("key", { armor: pub.armor() });
+  } else if (
     pub.getFingerprint() !==
     (await pgp.readKey({ armoredKey: remote.armor })).getFingerprint()
   )

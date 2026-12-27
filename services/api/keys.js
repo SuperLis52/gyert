@@ -49,6 +49,7 @@ export function keys(app, { pool, limit }, secured) {
   });
 
   app.get("/api/v1/key", secured, async (r) => ({
+    serverTime: Date.now(),
     armor:
       (
         await pool.query("SELECT armor FROM public_keys WHERE user_id=$1", [
@@ -57,29 +58,31 @@ export function keys(app, { pool, limit }, secured) {
       ).rows[0]?.armor ?? null,
   }));
   app.post("/api/v1/key", secured, async (r) => {
-    const value = r.body?.armor;
-    check(
-      typeof value === "string" &&
-        value.length <= 5000 &&
-        value.startsWith("-----BEGIN PGP PUBLIC KEY BLOCK-----"),
-    );
-    let armor;
-    try {
-      const key = await readKey({ armoredKey: value });
-      check(!key.isPrivate());
-      await key.getSigningKey();
-      await key.getEncryptionKey();
-      armor = key.armor();
-    } catch {
-      check(false);
-    }
-    const { rows } = await pool.query(
-      "INSERT INTO public_keys VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING armor",
-      [r.user.id, armor],
-    );
-    check(rows.length, 409);
-    return rows[0];
+    return publishKey(pool, r.user.id, r.body?.armor);
   });
+}
+export async function publishKey(c, id, value) {
+  check(
+    typeof value === "string" &&
+      value.length <= 5000 &&
+      value.startsWith("-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+  );
+  let armor;
+  try {
+    const key = await readKey({ armoredKey: value });
+    check(!key.isPrivate());
+    await key.getSigningKey();
+    await key.getEncryptionKey();
+    armor = key.armor();
+  } catch {
+    check(false);
+  }
+  const { rows } = await c.query(
+    "INSERT INTO public_keys VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING armor",
+    [id, armor],
+  );
+  check(rows.length, 409);
+  return rows[0];
 }
 
 export async function validatedBackup(pool, user, armor) {
