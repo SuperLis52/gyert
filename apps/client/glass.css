@@ -1864,3 +1864,13 @@ dialog[open]:has(.emoji-palette) {
   color: white;
   min-width: 80px;
 }
+
+.mail-fields,
+.mail-fields label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.mail-fields small:empty {
+  display: none;
+}

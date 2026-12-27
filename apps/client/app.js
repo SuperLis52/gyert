@@ -78,6 +78,77 @@ function card(...children) {
     footer(),
   );
 }
+function mailFields(link) {
+  const email = el("input", {
+    type: "email",
+    required: true,
+    ariaLabel: "Электронная почта",
+    autocomplete: "email",
+    placeholder: "Электронная почта",
+  });
+  const code = el("input", {
+    inputMode: "numeric",
+    required: true,
+    pattern: "[0-9]{6}",
+    ariaLabel: "Код из письма",
+    autocomplete: "one-time-code",
+    placeholder: "Код из письма",
+    maxLength: 6,
+  });
+  const err = el("small", { role: "status" });
+  const getCode = button(
+    "Получить код",
+    async () => {
+      if (!email.reportValidity()) return;
+      getCode.disabled = true;
+      try {
+        await api("auth/code", { email: email.value });
+        err.textContent = "Проверь почту. Код действует 10 минут.";
+      } catch {
+        err.textContent =
+          "Не удалось отправить код. Проверь адрес и попробуй через минуту.";
+      } finally {
+        getCode.disabled = false;
+      }
+    },
+    "secondary",
+  );
+
+  email.oninput = () => {
+    code.value = "";
+    err.textContent = "";
+  };
+  const node = div(
+    "mail-fields",
+    el("label", {}, "Электронная почта", email),
+    getCode,
+    el("label", {}, "Код из письма", code),
+    err,
+  );
+  if (link)
+    node.append(
+      button(
+        "Подтвердить почту",
+        async (e) => {
+          if (!email.reportValidity() || !code.reportValidity()) return;
+          const b = e.currentTarget;
+          b.disabled = true;
+          try {
+            await link("account/email", {
+              email: email.value,
+              code: code.value,
+            });
+            node.replaceChildren(text("strong", "Почта подтверждена"));
+          } catch {
+            err.textContent = "Проверь адрес и код из письма.";
+            b.disabled = false;
+          }
+        },
+        "primary",
+      ),
+    );
+  return { node, email, code };
+}
 function auth(register = false, kept = "", reason = "") {
   const name = username();
   name.input.value = kept;
@@ -91,17 +162,7 @@ function auth(register = false, kept = "", reason = "") {
     },
     register ? t.passHint : null,
   );
-  const email = el("input", {
-    type: "email",
-    autocomplete: "email",
-    placeholder: "Электронная почта",
-  });
-  const code = el("input", {
-    inputMode: "numeric",
-    autocomplete: "one-time-code",
-    placeholder: "Код из письма",
-    maxLength: 6,
-  });
+  const mail = register ? mailFields() : null;
   const agree = el("input", { type: "checkbox", required: true });
   const err = alert();
   err.textContent = reason;
@@ -112,6 +173,7 @@ function auth(register = false, kept = "", reason = "") {
     name.node,
     register ? text("small", t.nameHint, "hint") : null,
     pass.node,
+    mail?.node,
 
     register
       ? text(
@@ -135,50 +197,13 @@ function auth(register = false, kept = "", reason = "") {
       return btn;
     }),
   );
-  card(
-    tabs,
-
-    form,
-    register ? text("p", t.unavailable, "subtle") : null,
-  );
-  if (register)
-    api("auth/options")
-      .then((options) => {
-        if (!options.email) return;
-        const getCode = button(
-          "Получить код",
-          async () => {
-            if (!email.value || !email.reportValidity()) return;
-            getCode.disabled = true;
-            try {
-              await api("auth/code", { email: email.value });
-              err.textContent = "Проверь почту. Код действует 10 минут.";
-            } catch {
-              err.textContent =
-                "Не удалось отправить код. Проверь адрес и попробуй через минуту.";
-            } finally {
-              getCode.disabled = false;
-            }
-          },
-          "secondary",
-        );
-        err.before(
-          el(
-            "details",
-            {},
-            text("summary", "Подтвердить почту при регистрации"),
-            email,
-            getCode,
-            code,
-          ),
-        );
-      })
-      .catch(() => {});
+  card(tabs, form);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const value = clean(name.input);
     err.textContent = name.err.textContent = pass.err.textContent = "";
     if (
+      !/^nik$/i.test(value) &&
       !(!register && /^dev$/i.test(value)) &&
       !/^[a-z][a-z0-9]{4,31}$/i.test(value)
     ) {
@@ -198,14 +223,17 @@ function auth(register = false, kept = "", reason = "") {
         password: keys ? keys.credential : password,
         ...(register ? { salt } : {}),
         ...(register ? { acceptTerms: agree.checked } : {}),
-        ...(register && email.value
-          ? { email: email.value, code: code.value }
-          : {}),
+        ...(register ? { email: mail.email.value, code: mail.code.value } : {}),
       });
       pass.input.value = "";
       chat(user, { password, keys, salt });
     } catch (e) {
-      if (register && email.value && e.status === 403) {
+      if (register && e.status === 409) {
+        err.textContent =
+          "Имя или почта уже заняты. Проверь данные и запроси новый код.";
+        return;
+      }
+      if (register && e.status === 403) {
         err.textContent = "Проверь код или запроси новый.";
         return;
       }
@@ -951,6 +979,14 @@ function messenger(user, me) {
       ),
       installPanel(),
       presence.setting(),
+      user.username === "dev"
+        ? el(
+            "details",
+            { className: "account-group" },
+            text("summary", "Подтвердить почту"),
+            mailFields(request).node,
+          )
+        : null,
       el(
         "details",
         { className: "account-group" },

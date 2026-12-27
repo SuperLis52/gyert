@@ -82,6 +82,12 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     INVITE_ONLY: "true",
     GYERT_TEST_MARKET: "1",
   };
+  let delivered;
+  async function proof() {
+    const email = random().toLowerCase() + "@example.invalid";
+    await api("auth/code", "", { email });
+    return { email, code: delivered };
+  }
   let app = await createApp(pool, env);
   t.after(async () => {
     for (const socket of app.websocketServer.clients) socket.terminate();
@@ -624,12 +630,31 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     "open registration requires terms, deletion revokes access",
     async () => {
       await app.close();
-      app = await createApp(pool, { ...env, INVITE_ONLY: "false" });
+      app = await createApp(
+        pool,
+        {
+          ...env,
+          INVITE_ONLY: "false",
+          GYERT_RESEND_KEY: "fixture",
+          GYERT_MAIL_FROM: "fixture@example.invalid",
+        },
+        async (_, opt) => {
+          delivered = JSON.parse(opt.body).text.match(/\d{6}/)[0];
+          return { ok: true };
+        },
+      );
+      await api(
+        "auth/register",
+        "",
+        { username: "public1", password, acceptTerms: true },
+        403,
+      );
       await api("auth/register", "", { username: "public1", password }, 400);
       const fresh = await api("auth/register", "", {
         username: "public1",
         password,
         acceptTerms: true,
+        ...(await proof()),
       });
       const freshKey = await setup(fresh);
       const salt = syncSalt();
@@ -765,6 +790,7 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
         username,
         password,
         acceptTerms: true,
+        ...(await proof()),
       });
       const keep = await socket(cookie);
       t.after(() => keep.terminate());
@@ -825,6 +851,7 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
         username,
         password,
         acceptTerms: true,
+        ...(await proof()),
       });
       // Pause after password verification but before BEGIN, without reserving
       // a connection. Works with both the serialized test DB and PostgreSQL.

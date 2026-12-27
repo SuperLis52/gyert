@@ -111,9 +111,21 @@ async function register(page, profile) {
   await inputs.nth(0).fill(profile.username);
   await inputs.nth(1).fill(profile.password);
 
-  await inputs.nth(2).check();
+  if (!ci) throw Error("Registration requires isolated CI mailbox");
+  await page
+    .locator("input[type=email]")
+    .fill(profile.username + "@example.invalid");
+  await page.getByText("Получить код", { exact: true }).click();
+  await expect(page.getByText(/Проверь почту/)).toBeVisible();
+  const code = execFileSync(
+    "docker",
+    ["exec", "gyert-ci", "cat", "/tmp/" + profile.username],
+    { encoding: "utf8" },
+  );
+  await page.locator("input[autocomplete=one-time-code]").fill(code);
+  await page.locator("input[type=checkbox]").check();
   const opened = page.waitForEvent("websocket", { timeout });
-  await page.locator("form button").click();
+  await page.locator("form button[type=submit]").click();
   const socket = await opened;
   assert.ok(socket.url() === origin.replace("https:", "wss:") + "/api/v1/ws");
   await expect(page.locator("aside h1")).toHaveText(t.chats, { timeout });

@@ -353,5 +353,77 @@ test("number transfer pins identities, rolls back failures and preserves histori
     "WITH newuser AS (INSERT INTO users(username) VALUES('later') RETURNING id) INSERT INTO identities SELECT id,'example' FROM newuser",
   );
   assert.equal(await cleanAlpha(pool, null, "infinity"), false);
+  const { reserveNik } = await import("../services/api/reservation.js");
+  assert.equal(await reserveNik(pool), true);
+  assert.equal(await reserveNik(pool), false);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT username FROM users u JOIN account_numbers n ON u.id=n.user_id WHERE n.number=2",
+      )
+    ).rows[0].username,
+    "nik",
+  );
   assert.equal((await pool.query("SELECT * FROM identities")).rows.length, 2);
+
+  const { createApp } = await import("../services/api/app.js");
+  const origin = "https://alpha.invalid";
+  const email = "reserved@example.invalid";
+  let code;
+  const app = await createApp(
+    pool,
+    {
+      APP_ORIGIN: origin,
+      INVITE_ONLY: "false",
+      SESSION_SECRET: "s".repeat(40),
+      OWNER_SECRET: "o".repeat(40),
+      GYERT_NIK_EMAIL: email,
+      GYERT_MAIL_FROM: "test@example.invalid",
+      GYERT_RESEND_KEY: "fixture",
+    },
+    async (_, opt) => {
+      code = JSON.parse(opt.body).text.match(/\d{6}/)[0];
+      return { ok: true };
+    },
+  );
+  try {
+    const post = (path, payload) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/auth/" + path,
+        headers: { host: "alpha.invalid", origin, "x-gyert": "1" },
+        payload,
+      });
+    const body = {
+      username: "nik",
+      acceptTerms: true,
+      password: "synthetic-passphrase-2",
+    };
+    const wrong = "other@example.invalid";
+    assert.equal((await post("code", { email: wrong })).statusCode, 200);
+    assert.equal(
+      (await post("register", { ...body, email: wrong, code })).statusCode,
+      403,
+    );
+    assert.equal((await post("code", { email })).statusCode, 200);
+    assert.equal(
+      (await post("register", { ...body, email, code })).statusCode,
+      200,
+    );
+    assert.equal(
+      (await post("login", { username: "nik", password: body.password }))
+        .statusCode,
+      200,
+    );
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT address FROM verified_email JOIN account_numbers USING(user_id) WHERE number=2",
+        )
+      ).rows[0].address,
+      email,
+    );
+  } finally {
+    await app.close();
+  }
 });

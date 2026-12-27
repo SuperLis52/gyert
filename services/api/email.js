@@ -29,6 +29,7 @@ export function emailCodes(app, env, { limit, settings }, deliver = fetch) {
     );
     const code = String(randomInt(100000, 1000000));
     const entry = {
+      sent: false,
       digest: settings.digest("email:" + email, code),
       until: now + 600000,
       left: 5,
@@ -54,6 +55,7 @@ export function emailCodes(app, env, { limit, settings }, deliver = fetch) {
         }),
       });
       check(res.ok, 502);
+      entry.sent = true;
     } catch {
       pending.delete(email);
       check(false, 502);
@@ -61,12 +63,12 @@ export function emailCodes(app, env, { limit, settings }, deliver = fetch) {
     return { ok: true };
   });
   return (body) => {
-    if (body.email === undefined && body.code === undefined) return null;
+    check(body?.email && body?.code, 403);
     check(enabled, 403);
     const email = address(body.email);
     const entry = pending.get(email);
     check(
-      entry &&
+      entry?.sent &&
         entry.until > Date.now() &&
         entry.left-- > 0 &&
         typeof body.code === "string" &&

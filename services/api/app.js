@@ -19,7 +19,7 @@ import { channel } from "./events.js";
 import { check, config, limits, random, passwordOptions } from "./security.js";
 import { ready } from "./db.js";
 
-export async function createApp(pool, env) {
+export async function createApp(pool, env, deliver) {
   const settings = config(env);
   const app = Fastify({
     logger: false,
@@ -47,7 +47,7 @@ export async function createApp(pool, env) {
       sub &&
       r.url === "/" &&
       ["GET", "HEAD"].includes(r.method) &&
-      /^(dev|[a-z][a-z0-9]{4,31})$/.test(sub[1]) &&
+      /^(dev|nik|[a-z][a-z0-9]{4,31})$/.test(sub[1]) &&
       ![
         "admin",
         "support",
@@ -113,7 +113,7 @@ export async function createApp(pool, env) {
     const ok = await ready(pool).catch(() => false);
     return reply.code(ok ? 200 : 503).send({ ok });
   });
-  const secured = auth(app, deps, emailCodes(app, env, deps));
+  const secured = auth(app, deps, emailCodes(app, env, deps, deliver));
   dialogs(app, deps, secured);
   assistant(app, deps, secured);
   keys(app, deps, secured);
@@ -169,7 +169,7 @@ export async function createApp(pool, env) {
     app.get(path, page);
   for (const path of ["/:username", "/u/:username"])
     app.get(path, async (r, reply) => {
-      check(/^(?:dev|[a-z][a-z0-9]{4,31})$/i.test(r.params.username), 404);
+      check(/^(?:dev|nik|[a-z][a-z0-9]{4,31})$/i.test(r.params.username), 404);
       return page(r, reply);
     });
   for (const file of [

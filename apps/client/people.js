@@ -28,7 +28,7 @@ export function parseNames(raw) {
     }
     for (const token of card ? [value] : value.split(/[\s,;]+/)) {
       const match =
-        /^(?:@?|https:\/\/gyert\.onrender\.com\/(?:u\/)?)(dev|[a-z][a-z0-9]{4,31})$/i.exec(
+        /^(?:@?|https:\/\/gyert\.onrender\.com\/(?:u\/)?)(dev|nik|[a-z][a-z0-9]{4,31})$/i.exec(
           token,
         );
       if (match) result.add(match[1].toLowerCase());

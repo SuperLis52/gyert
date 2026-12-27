@@ -93,7 +93,9 @@ export function username(value) {
   return name;
 }
 export const lookupName = (value) =>
-  typeof value === "string" && /^dev$/i.test(value) ? "dev" : validName(value);
+  typeof value === "string" && /^(dev|nik)$/i.test(value)
+    ? value.toLowerCase()
+    : validName(value);
 export function config(env) {
   const origin =
     env.APP_ORIGIN ||
@@ -120,6 +122,8 @@ export function config(env) {
       Buffer.from(digest("owner", "Bearer " + owner)),
     );
   return {
+    founderEmail: env.GYERT_FOUNDER_EMAIL,
+    nikEmail: env.GYERT_NIK_EMAIL,
     inviteOnly: env.INVITE_ONLY === "true",
     origin,
     host: new URL(origin).host,

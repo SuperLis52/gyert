@@ -27,6 +27,8 @@ docker exec db pg_dump -U postgres --format=custom --no-owner --no-acl gyert_ci 
 node infra/restore.js
 docker build --tag gyert:ci .
 docker run -d --name gyert-ci --network gyert-test -e APP_ORIGIN -e INVITE_ONLY=false -e GYERT_TEST_MARKET=1 \
+  -v "$PWD/infra/mail-fixture.mjs:/tmp/mail-fixture.mjs:ro" -e NODE_OPTIONS=--import=/tmp/mail-fixture.mjs \
+  -e GYERT_RESEND_KEY=fixture -e GYERT_MAIL_FROM=test@example.invalid \
   -e SESSION_SECRET -e OWNER_SECRET -e DATABASE_URL gyert:ci
 docker run -d --name tls --network gyert-test -p 127.0.0.1:9443:9443 \
   -v "$PWD/infra/Caddyfile:/etc/caddy/Caddyfile:ro" \

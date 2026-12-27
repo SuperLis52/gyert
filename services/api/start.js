@@ -1,4 +1,4 @@
-import { cleanAlpha } from "./alphaCleanup.js";
+import { reserveNik } from "./reservation.js";
 import { transferNumber } from "./transfer.js";
 import { provisionFounder } from "./founder.js";
 import { purgeExpiredAttachments } from "./attachments.js";
@@ -21,29 +21,10 @@ async function start() {
   await provisionFounder(pool, process.env);
   await transferNumber(pool, process.env.GYERT_NUMBER_TRANSFER);
   if (
-    process.env.GYERT_ALPHA_CLEANUP === "once-20261227" &&
-    process.env.RENDER_SERVICE_NAME?.toLowerCase() === "gyert"
+    process.env.GYERT_RESERVE_NIK === "yes" &&
+    process.env.RENDER_SERVICE_NAME === "gyert"
   ) {
-    try {
-      const done = await cleanAlpha(pool, null, "2026-12-27T15:16:24Z");
-      console.log(
-        done ? "Alpha cleanup verified" : "Alpha cleanup already complete",
-      );
-    } catch (error) {
-      const known = [
-        "Registrations changed",
-        "Founder mismatch",
-        "Snapshot mismatch",
-        "Cleanup mismatch",
-      ];
-      const reason = known.includes(error.message)
-        ? error.message
-        : /^[A-Z0-9]{5}$/.test(error.code)
-          ? error.code
-          : "unknown";
-      console.error("Alpha stopped", reason);
-      throw error;
-    }
+    if (await reserveNik(pool)) console.log("Account reservation committed");
   }
   const app = await createApp(pool, process.env);
   const cleanup = setInterval(() => {
