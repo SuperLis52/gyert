@@ -24,14 +24,30 @@ async function start() {
     process.env.GYERT_ALPHA_CLEANUP === "once-20261227" &&
     process.env.RENDER_SERVICE_NAME?.toLowerCase() === "gyert"
   ) {
-    const done = await cleanAlpha(
-      pool,
-      process.env.GYERT_NUMBER_TRANSFER?.split(":")[1],
-      "2026-12-27T15:16:24Z",
-    );
-    console.log(
-      done ? "Alpha cleanup verified" : "Alpha cleanup already complete",
-    );
+    try {
+      const done = await cleanAlpha(
+        pool,
+        process.env.GYERT_NUMBER_TRANSFER?.split(":")[1],
+        "2026-12-27T15:16:24Z",
+      );
+      console.log(
+        done ? "Alpha cleanup verified" : "Alpha cleanup already complete",
+      );
+    } catch (error) {
+      const known = [
+        "Registrations changed",
+        "Founder mismatch",
+        "Snapshot mismatch",
+        "Cleanup mismatch",
+      ];
+      const reason = known.includes(error.message)
+        ? error.message
+        : /^[A-Z0-9]{5}$/.test(error.code)
+          ? error.code
+          : "unknown";
+      console.error("Alpha stopped", reason);
+      throw error;
+    }
   }
   const app = await createApp(pool, process.env);
   const cleanup = setInterval(() => {
