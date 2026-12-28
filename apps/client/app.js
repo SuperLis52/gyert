@@ -813,7 +813,7 @@ function messenger(user, me) {
   }
   let savedDraft = "",
     retrySaved;
-  function openSaved(value = "") {
+  function openSaved(value = "", sourceFilter = null) {
     if (typeof value !== "string") value = "";
     if (
       value &&
@@ -860,7 +860,7 @@ function messenger(user, me) {
     );
     const legacy = el("details", { className: "saved-old", hidden: true });
     const sources = div("saved-sources");
-    let filterSource = null;
+    let filterSource = sourceFilter;
     const tools = div("saved-options", searchSaved, sources, legacy, error);
     panel.replaceChildren(
       div(
@@ -913,29 +913,52 @@ function messenger(user, me) {
       const offset = log.scrollTop;
       const frag = document.createDocumentFragment();
       let last;
+      const names = new Map(
+        chats.map((chat) => [chat.id, "@" + chat.username]),
+      );
+      const originName = (key) =>
+        key ? names.get(key) || "Прошлый чат" : "Мои заметки";
       const groups = new Map();
       for (const n of entries.values())
         groups.set(n.source, (groups.get(n.source) || 0) + 1);
-      if (!groups.has(filterSource)) filterSource = null;
+      const tags = new Set();
+      for (const entry of entries.values()) {
+        if (tags.size >= 30) break;
+        for (const tag of entry.body.match(/#[\p{L}\p{N}_]{1,32}/gu) || []) {
+          tags.add(tag.toLowerCase());
+          if (tags.size >= 30) break;
+        }
+      }
       const chip = (key, label) => {
         const b = button(label, () => {
           filterSource = key;
+          if (key === null) searchSaved.value = "";
           draw(true);
         });
         b.setAttribute("aria-pressed", String(key === filterSource));
         return b;
       };
       sources.replaceChildren();
-      if (groups.size > 1)
+      if (groups.size > 1 || tags.size || filterSource !== null)
         sources.append(
           chip(null, "Все"),
           ...[...groups].map(([key, count]) =>
-            chip(key, (key || "Мои заметки") + " · " + count),
+            chip(key, originName(key) + " · " + count),
           ),
         );
+      for (const tag of tags) {
+        const b = button(tag, () => {
+          searchSaved.hidden = false;
+          searchSaved.value = term === tag ? "" : tag;
+          draw();
+        });
+        b.setAttribute("aria-pressed", String(term === tag));
+        sources.append(b);
+      }
       for (const n of entries.values()) {
         if (filterSource !== null && filterSource !== n.source) continue;
-        if (!(n.source + " " + n.body).toLowerCase().includes(term)) continue;
+        if (!(originName(n.source) + " " + n.body).toLowerCase().includes(term))
+          continue;
         const day = date(n.time);
         if (last !== day) frag.append(text("small", day, "saved-day"));
         last = day;
@@ -957,7 +980,7 @@ function messenger(user, me) {
         frag.append(
           div(
             "saved-bubble",
-            n.source ? text("strong", n.source) : null,
+            n.source ? text("strong", originName(n.source)) : null,
             text("p", n.body, "org-saved-body"),
             div(
               "saved-actions",
@@ -972,11 +995,16 @@ function messenger(user, me) {
         frag.append(
           div(
             "saved-empty",
-            text("strong", term ? "Ничего не найдено" : "Только для тебя"),
+            text(
+              "strong",
+              term || filterSource !== null
+                ? "Ничего не найдено"
+                : "Только для тебя",
+            ),
             text(
               "small",
-              term
-                ? "Измени запрос"
+              term || filterSource !== null
+                ? "Измени запрос или выбери все записи"
                 : "Сохраняй тексты и ссылки. Сообщения зашифрованы и доступны на твоих устройствах.",
             ),
           ),
@@ -2335,6 +2363,11 @@ function messenger(user, me) {
             quick("Поиск", () => toggleSearch(true)),
           ),
           el("label", {}, "Обои этого чата на устройстве", wall),
+          button(
+            "Избранное из этого чата",
+            () => openSaved("", row.id),
+            "secondary",
+          ),
           materials(),
         );
         dialog
@@ -2661,13 +2694,7 @@ function messenger(user, me) {
       queue,
       saveText: async (body) => {
         const key = crypto.randomUUID();
-        const armor = await packSaved(
-          me,
-          key,
-          body,
-          Date.now(),
-          "@" + row.username,
-        );
+        const armor = await packSaved(me, key, body, Date.now(), row.id);
         await request("saved", { id: key, armor });
       },
       async removeMessage(m) {

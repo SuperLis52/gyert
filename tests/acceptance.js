@@ -1102,6 +1102,10 @@ async function run() {
     stage = "voice-note";
     await p.locator(".voice").click();
     await expect(p.locator("dialog strong")).toContainText("1 с", { timeout });
+    await p.locator(".pause-record").click();
+    await expect(p.locator("dialog strong")).toContainText("Пауза");
+    await p.locator(".pause-record").click();
+    await expect(p.locator("dialog strong")).toContainText("Запись");
     await p.getByRole("button", { name: "Прослушать", exact: true }).click();
     await expect(p.locator("dialog audio")).toBeVisible({ timeout });
     await p.locator("dialog .primary").click();

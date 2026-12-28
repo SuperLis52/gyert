@@ -38,6 +38,44 @@ export function installPanel() {
       : null,
   );
 }
+function recordingClock(status) {
+  let from = 0,
+    total = 0;
+  const toggle = button("Пауза", () => {}, "secondary pause-record");
+  toggle.hidden = true;
+  return {
+    toggle,
+    start(recorder, done, seconds) {
+      from = performance.now();
+      toggle.hidden = !(recorder.pause && recorder.resume);
+      const tick = () => {
+        if (recorder.state === "inactive") return;
+        const paused = recorder.state === "paused";
+        const elapsed = Math.floor(
+          (total + (paused ? 0 : performance.now() - from)) / 1000,
+        );
+        done.disabled = elapsed < 1;
+        status.textContent =
+          (paused ? "Пауза · " : "● Запись · ") + elapsed + " с";
+        if (elapsed >= seconds) done.click();
+      };
+      toggle.onclick = () => {
+        if (recorder.state === "recording") {
+          recorder.pause();
+          total += performance.now() - from;
+          toggle.textContent = "Продолжить";
+        } else if (recorder.state === "paused") {
+          recorder.resume();
+          from = performance.now();
+          toggle.textContent = "Пауза";
+        }
+        tick();
+      };
+      tick();
+      return setInterval(tick, 250);
+    },
+  };
+}
 export function voiceButton(dialog, files, problem) {
   const mic = icon(
     "mic",
@@ -47,13 +85,15 @@ export function voiceButton(dialog, files, problem) {
         return;
       }
       const status = text("strong", "Разрешите доступ к микрофону");
+      const watch = recordingClock(status);
       let recorder,
         stream,
         timer,
         keep = false;
       function stop() {
         clearInterval(timer);
-        if (recorder?.state === "recording") recorder.stop();
+        watch.toggle.hidden = true;
+        if (recorder && recorder.state !== "inactive") recorder.stop();
         stream?.getTracks().forEach((t) => t.stop());
         window.removeEventListener("pagehide", stop);
       }
@@ -74,6 +114,7 @@ export function voiceButton(dialog, files, problem) {
         ),
         status,
         text("small", "До 2 минут. Перед отправкой можно прослушать запись."),
+        watch.toggle,
         done,
         button("Отменить", () => dialog.close(), "secondary"),
       );
@@ -113,13 +154,7 @@ export function voiceButton(dialog, files, problem) {
           );
         };
         recorder.start();
-        done.disabled = false;
-        let elapsed = 0;
-        status.textContent = "● Запись · 0 с";
-        timer = setInterval(() => {
-          status.textContent = "● Запись · " + ++elapsed + " с";
-          if (elapsed >= 120) done.click();
-        }, 1000);
+        timer = watch.start(recorder, done, 120);
       } catch {
         stop();
         status.textContent =
@@ -142,6 +177,7 @@ export function circleButton(dialog, files) {
       autoplay: true,
     });
     const status = text("strong", "Разрешите камеру и микрофон");
+    const watch = recordingClock(status);
     const native = el("input", {
       type: "file",
       accept: "video/*",
@@ -162,7 +198,8 @@ export function circleButton(dialog, files) {
     const chunks = [];
     function stop() {
       clearInterval(timer);
-      if (recorder?.state === "recording") recorder.stop();
+      watch.toggle.hidden = true;
+      if (recorder && recorder.state !== "inactive") recorder.stop();
       stream?.getTracks().forEach((t) => t.stop());
       preview.srcObject = null;
     }
@@ -215,6 +252,7 @@ export function circleButton(dialog, files) {
         "small",
         "До 45 секунд и 5 МБ. Круг меняет только вид сообщения. Получатель сможет открыть весь кадр.",
       ),
+      watch.toggle,
       done,
       native,
       fallback,
@@ -287,14 +325,7 @@ export function circleButton(dialog, files) {
         );
       };
       recorder.start(1000);
-      const start = Date.now();
-      status.textContent = "● Запись · 0 с";
-      timer = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - start) / 1000);
-        done.disabled = elapsed < 1;
-        status.textContent = "● Запись · " + elapsed + " с";
-        if (elapsed >= 45) done.click();
-      }, 250);
+      timer = watch.start(recorder, done, 45);
     } catch (e) {
       fail(
         e.name === "NotAllowedError"
