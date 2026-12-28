@@ -430,3 +430,37 @@ export async function syncEnvelope(me, wrap) {
   if (test.getFingerprint() !== me.pub.getFingerprint()) throw Error();
   return armor;
 }
+export async function packSaved(me, id, body, time = Date.now()) {
+  if (!body.trim() || [...body].length > 4000) throw Error("limit");
+  return pgp.encrypt({
+    message: await pgp.createMessage({
+      text: JSON.stringify(["gyert-saved-1", me.id, id, body, time]),
+    }),
+    encryptionKeys: me.pub,
+    signingKeys: me.secret,
+  });
+}
+export async function unpackSaved(me, id, armor) {
+  const { data, signatures } = await pgp.decrypt({
+    message: await pgp.readMessage({ armoredMessage: armor }),
+    decryptionKeys: me.secret,
+    verificationKeys: me.pub,
+    expectSigned: true,
+    config: { maxDecompressedMessageSize: 30000 },
+  });
+  if (signatures.length !== 1) throw Error();
+  await signatures[0].verified;
+  const [tag, owner, key, body, time] = JSON.parse(data);
+  if (
+    tag !== "gyert-saved-1" ||
+    owner !== me.id ||
+    key !== id ||
+    typeof body !== "string" ||
+    !body.trim() ||
+    [...body].length > 4000 ||
+    !Number.isSafeInteger(time) ||
+    !Number.isFinite(new Date(time).getTime())
+  )
+    throw Error();
+  return { id, body, time };
+}

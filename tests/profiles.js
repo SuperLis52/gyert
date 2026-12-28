@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mayMessage } from "../services/api/profiles.js";
 import {
   readBook,
+  packSaved,
+  unpackSaved,
   packAI,
   unpackAI,
   protectBook,
@@ -243,6 +245,33 @@ export async function testProfiles({
     },
   );
 
+  await t.test(
+    "saved messages sync by owner and cursor, reject substitution, retries and stale resurrection",
+    async () => {
+      const id = randomUUID(),
+        armor = await packSaved(alice, id, "Секрет");
+      const item = { id, armor };
+      await api("saved", "", undefined, 401);
+      await api("saved", b.cookie, item, 400);
+      await api("saved", a.cookie, item);
+      await api("saved", a.cookie, item);
+      const rows = (await api("saved", a.cookie)).data;
+      assert.equal(rows.length, 1);
+      assert.equal(
+        (await unpackSaved(alice, id, rows[0].armor)).body,
+        "Секрет",
+      );
+      await assert.rejects(unpackSaved(alice, randomUUID(), armor));
+      await assert.rejects(unpackSaved(bob, id, armor));
+      assert.deepEqual((await api("saved", b.cookie)).data, []);
+      const path = "saved?after=" + rows[0].cursor;
+      await api("saved", b.cookie, { id, armor: null });
+      assert.deepEqual((await api(path, a.cookie)).data, []);
+      await api("saved", a.cookie, { id, armor: null });
+      assert.equal((await api(path, a.cookie)).data[0].armor, null);
+      await api("saved", a.cookie, item, 409);
+    },
+  );
   await t.test(
     "assistant history is private, signed, versioned and removable",
     async () => {

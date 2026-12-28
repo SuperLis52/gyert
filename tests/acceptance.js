@@ -912,6 +912,19 @@ async function run() {
     await expect(left.locator(".gifts-launch")).toHaveCount(0);
     await left.locator(".org-saved").click();
     await expect(left.locator(".org-note")).toBeVisible({ timeout });
+    await left.locator(".org-note").fill("Сохранено в Gyert");
+    await left.locator(".org-note-add").click();
+    await expect(left.locator(".saved-bubble p")).toHaveText(
+      "Сохранено в Gyert",
+      { timeout },
+    );
+    await left.goBack();
+    await left.locator(".saved-contact").click();
+    await expect(left.locator(".saved-bubble p")).toHaveText(
+      "Сохранено в Gyert",
+      { timeout },
+    );
+    await left.goBack();
     await left.keyboard.press("Escape");
   }
   stage = "09,13";

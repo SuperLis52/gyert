@@ -5,7 +5,7 @@ const pgp = await (import.meta.url.startsWith("file:")
   : import("./openpgp.mjs"));
 const blank = () => ({ archive: [], folders: [], notes: [] });
 const localHint =
-  "Только в этом браузере. Папки, закрепления, архив и копии текстов зашифрованы ключом аккаунта. Они не входят в резервную копию ключа и пропадут при очистке данных сайта.";
+  "Только в этом браузере. Папки, закрепления, архив и старые местные заметки зашифрованы ключом аккаунта. Они не входят в резервную копию ключа и пропадут при очистке данных сайта.";
 const idPattern = /^[a-f0-9-]{36}$/i;
 const validId = (id) => typeof id === "string" && idPattern.test(id);
 const ids = (items) =>
@@ -129,7 +129,7 @@ export function localBook(me) {
   };
 }
 
-export function organizer({ me, dialog, chats, changed, open }) {
+export function organizer({ me, dialog, chats, changed, open, cloud }) {
   const book = localBook(me),
     bar = div("org-bar");
   let data = blank(),
@@ -225,7 +225,12 @@ export function organizer({ me, dialog, chats, changed, open }) {
     bar.replaceChildren(
       strip,
       icon("folder", () => manage(), "org-manage", "Папки"),
-      icon("bookmark", () => saved(), "org-saved", "Избранное"),
+      icon(
+        "bookmark",
+        () => (cloud ? cloud() : saved()),
+        "org-saved",
+        "Избранное",
+      ),
     );
     strip.scrollLeft = previous;
     const active = strip.querySelector('[aria-pressed="true"]');
@@ -491,7 +496,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
     search.oninput = results;
     results();
     sheet(
-      "Избранное",
+      "Местные заметки",
       text("small", localHint),
       input,
       warning,
@@ -522,7 +527,12 @@ export function organizer({ me, dialog, chats, changed, open }) {
   return {
     all: () => filterId === "",
     manage,
-    saved,
+    saved: cloud || saved,
+    localNotes: saved,
+    legacy: async () => {
+      await ready;
+      return data.notes;
+    },
     bar,
     reset: () => choose(""),
     filter,
@@ -587,7 +597,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
         show();
       };
     },
-    saveText: (value) => saved(value),
+    saveText: (value) => (cloud ? cloud(value) : saved(value)),
     async erase() {
       stopped = true;
       await book.erase();

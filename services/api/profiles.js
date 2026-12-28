@@ -411,6 +411,53 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
     return { ok: true };
   });
 
+  const savedPath = "/api/v1/saved";
+  app.get(savedPath, secured, async (r) => {
+    const after = r.query.after ?? "0";
+    check(typeof after === "string" && /^\d{1,18}$/.test(after));
+    limit("saved-read:" + r.user.id, 100);
+    return (
+      await pool.query(
+        "SELECT seq::text AS cursor,id,armor FROM saved_messages WHERE owner=$1 AND seq>$2 ORDER BY seq LIMIT 40",
+        [r.user.id, after],
+      )
+    ).rows;
+  });
+  app.post(savedPath, { ...secured, bodyLimit: 33000 }, async (r) => {
+    const owner = r.user.id;
+    limit("saved-write:" + owner, 60);
+    const { id, armor } = payload(r.body, ["id", "armor"]);
+    const key = uuid(id);
+    return locked(pool, owner, async (c) => {
+      if (armor === null) {
+        await c.query(
+          "UPDATE saved_messages SET armor=NULL,seq=DEFAULT WHERE owner=$1 AND id=$2 AND armor IS NOT NULL",
+          [owner, key],
+        );
+        return { ok: true };
+      }
+      check(typeof armor === "string" && armor.length <= 30000);
+      await privateEnvelope(c, owner, armor);
+      const old = await c.query(
+        "SELECT armor FROM saved_messages WHERE owner=$1 AND id=$2",
+        [owner, key],
+      );
+      if (old.rowCount) {
+        check(old.rows[0].armor === armor, 409);
+        return { ok: true };
+      }
+      const quota = await c.query(
+        "SELECT count(*) AS total FROM saved_messages WHERE owner=$1 AND armor IS NOT NULL",
+        [owner],
+      );
+      check(Number(quota.rows[0].total) < 2000, 413);
+      await c.query(
+        "INSERT INTO saved_messages(owner,id,armor) VALUES($1,$2,$3)",
+        [owner, key, armor],
+      );
+      return { ok: true };
+    });
+  });
   for (const [path, table] of [
     [contacts + "/phone-book", "phone_books"],
     ["/api/v1/assistant/history", "assistant_history"],

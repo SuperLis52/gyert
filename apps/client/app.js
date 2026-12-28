@@ -10,6 +10,8 @@ import { createPeople } from "./people.js";
 import { rooms } from "./rooms.js";
 import { attachPicker, uploadFile, fileCard } from "./media.js";
 import {
+  packSaved,
+  unpackSaved,
   verifiedContact,
   requireTrust,
   verifyContact,
@@ -40,6 +42,8 @@ import {
   date,
   clock,
   bubble,
+  copy,
+  symbol,
   emojiInput,
 } from "./ui.js";
 
@@ -50,6 +54,10 @@ let mode = matchMedia("(prefers-color-scheme: dark)").matches
 try {
   document.documentElement.dataset.wall =
     localStorage.getItem("gyert-wall") || "default";
+  document.documentElement.dataset.palette =
+    localStorage.getItem("gyert-palette") || "blue";
+  document.documentElement.dataset.chatSize =
+    localStorage.getItem("gyert-chat-size") || "16";
   mode = localStorage.getItem("theme") || mode;
 } catch {
   /* use system theme */
@@ -555,7 +563,7 @@ function messenger(user, me) {
         history.back();
         return;
       }
-      if (panel.querySelector(".ai-log")) {
+      if (panel.querySelector(".ai-log,.saved-log")) {
         history.back();
         return;
       }
@@ -635,7 +643,20 @@ function messenger(user, me) {
   const drafts = new Map(),
     replies = new Map();
   const presence = createPresence({ user, request });
+  const wallKey = "gyert-wall-photo-" + user.id;
+  function paintPanel() {
+    panel.querySelector(".personal-wall")?.remove();
+    if (document.documentElement.dataset.wall !== "photo") return;
+    try {
+      const src = localStorage.getItem(wallKey);
+      if (src?.startsWith("data:image/jpeg;base64,"))
+        panel.append(el("img", { src, alt: "", className: "personal-wall" }));
+    } catch {
+      /* storage unavailable */
+    }
+  }
   const org = organizer({
+    cloud: openSaved,
     me,
     dialog,
     chats: () => chats,
@@ -779,6 +800,269 @@ function messenger(user, me) {
     drawTargets();
     dialog.showModal();
   }
+  let savedDraft = "",
+    retrySaved;
+  function openSaved(value = "") {
+    if (typeof value !== "string") value = "";
+    if (
+      value &&
+      savedDraft &&
+      value !== savedDraft &&
+      !confirm("Заменить черновик в Избранном?")
+    )
+      return;
+    if (dialog.open) dialog.close();
+    if (feed.showing()) {
+      feed.close();
+      history.replaceState(null, "", "/");
+    }
+    if (!active && !panel.querySelector(".ai-log,.saved-log")) {
+      savedScroll = list.scrollTop;
+      history.pushState({ chat: true }, "", "/");
+    }
+    active = null;
+    root.classList.add("opened");
+    if (value) savedDraft = value;
+    const entries = new Map(),
+      deleted = new Set();
+    const log = div("saved-log history"),
+      status = text("small", "Загрузка…"),
+      error = text("small", "", "error");
+    const field = el("textarea", {
+      rows: 1,
+      className: "org-note",
+      placeholder: "Сообщение себе",
+      ariaLabel: "Сообщение себе",
+      value: savedDraft,
+    });
+    const searchSaved = el("input", {
+      type: "search",
+      placeholder: "Поиск в избранном",
+      ariaLabel: "Поиск в избранном",
+      hidden: true,
+    });
+    const send = icon(
+      "send",
+      () => write(field.value),
+      "primary org-note-add",
+      "Сохранить текст",
+    );
+    const legacy = el("details", { className: "saved-old", hidden: true });
+    const tools = div("saved-options", searchSaved, legacy, error);
+    panel.replaceChildren(
+      div(
+        "top",
+        icon("back", () => history.back()),
+        div("summary", text("strong", "Избранное"), status),
+        icon(
+          "search",
+          () => {
+            searchSaved.hidden = !searchSaved.hidden;
+            if (!searchSaved.hidden) searchSaved.focus();
+            else {
+              searchSaved.value = "";
+              draw();
+            }
+          },
+          "icon",
+          "Поиск в избранном",
+        ),
+      ),
+      tools,
+      log,
+      div("composer", field, send),
+    );
+    paintPanel();
+    drawList();
+    let cursor = "0",
+      reading = false,
+      writing = false,
+      again = false;
+    const live = () => !closed && log.isConnected;
+    field.oninput = () => {
+      savedDraft = field.value;
+      field.rows = Math.min(5, field.value.split("\n").length);
+    };
+    field.onkeydown = (e) => {
+      if (
+        e.key === "Enter" &&
+        !e.shiftKey &&
+        !e.isComposing &&
+        !matchMedia("(pointer: coarse)").matches
+      ) {
+        e.preventDefault();
+        send.click();
+      }
+    };
+    searchSaved.oninput = () => draw();
+    function draw(bottom = false) {
+      const term = searchSaved.value.trim().toLowerCase();
+      const offset = log.scrollTop;
+      const frag = document.createDocumentFragment();
+      let last;
+      for (const n of entries.values()) {
+        if (!n.body.toLowerCase().includes(term)) continue;
+        const day = date(n.time);
+        if (last !== day) frag.append(text("small", day, "saved-day"));
+        last = day;
+        const remove = button("Удалить", async () => {
+          if (!confirm("Удалить сообщение из Избранного на всех устройствах?"))
+            return;
+          remove.disabled = true;
+          try {
+            await request("saved", { id: n.id, armor: null });
+            entries.delete(n.id);
+            deleted.add(n.id);
+            error.textContent = "";
+            draw();
+          } catch {
+            error.textContent = "Не удалось удалить сообщение.";
+            remove.disabled = false;
+          }
+        });
+        frag.append(
+          div(
+            "saved-bubble",
+            text("p", n.body, "org-saved-body"),
+            div(
+              "saved-actions",
+              copy(n.body),
+              remove,
+              text("small", clock(n.time)),
+            ),
+          ),
+        );
+      }
+      if (!frag.childNodes.length)
+        frag.append(
+          div(
+            "saved-empty",
+            text("strong", term ? "Ничего не найдено" : "Только для тебя"),
+            text(
+              "small",
+              term
+                ? "Измени запрос"
+                : "Сохраняй тексты и ссылки. Сообщения зашифрованы и доступны на твоих устройствах.",
+            ),
+          ),
+        );
+      log.replaceChildren(frag);
+      log.scrollTop = bottom ? log.scrollHeight : offset;
+    }
+    async function sync(bottom = false) {
+      if (!live()) return;
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      try {
+        let rows;
+        do {
+          rows = await request("saved?after=" + cursor);
+          if (!live()) return;
+          const stick =
+            bottom || log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+          for (const row of rows) {
+            if (!live()) return;
+            if (row.armor === null) {
+              entries.delete(row.id);
+              deleted.add(row.id);
+            } else {
+              try {
+                const item = await unpackSaved(me, row.id, row.armor);
+                if (!deleted.has(row.id)) entries.set(row.id, item);
+              } catch {
+                error.textContent =
+                  "Не удалось открыть часть сообщений. Проверь ключ на другом устройстве.";
+              }
+            }
+            cursor = row.cursor;
+          }
+          if (rows.length || !log.children.length) draw(stick);
+        } while (rows.length === 40);
+        status.textContent = "Синхронизировано · " + entries.size;
+      } catch {
+        status.textContent = "Нет связи · повторяем подключение";
+      } finally {
+        reading = false;
+        if (again) {
+          again = false;
+          sync(true);
+        }
+      }
+    }
+    async function write(body, n) {
+      if (writing || !body.trim()) return;
+      if ([...body].length > 4000) {
+        error.textContent = "До 4000 символов в сообщении.";
+        return;
+      }
+      writing = send.disabled = true;
+      error.textContent = "";
+      try {
+        const id =
+          n?.id ||
+          (retrySaved?.body === body ? retrySaved.id : crypto.randomUUID());
+        if (n && (entries.has(id) || deleted.has(id))) {
+          error.textContent = "Эта запись уже переносилась.";
+          return;
+        }
+        const armor =
+          retrySaved?.id === id
+            ? retrySaved.armor
+            : await packSaved(me, id, body, n?.time);
+        if (!n) retrySaved = { id, body, armor };
+        await request("saved", { id, armor });
+        if (!n) {
+          retrySaved = null;
+          if (savedDraft === body && live()) {
+            field.value = "";
+            field.oninput();
+          }
+        }
+        if (!live()) return;
+        searchSaved.value = "";
+        legacy.open = false;
+        await sync(true);
+      } catch (e) {
+        error.textContent =
+          e.status === 413
+            ? "Место закончилось. Удали ненужные записи."
+            : e.status === 409
+              ? "Запись ранее переносилась или изменилась."
+              : "Не удалось сохранить. Попробуй ещё раз.";
+      } finally {
+        writing = send.disabled = false;
+      }
+    }
+    org.legacy().then((rows) => {
+      if (!live() || !rows.length) return;
+      legacy.hidden = false;
+      legacy.append(
+        text("summary", "Старые заметки на устройстве · " + rows.length),
+        text("small", "Перенос оставит исходную копию в браузере."),
+        ...rows.map((n) =>
+          button(
+            "Перенести · " + n.body.slice(0, 55),
+            () => write(n.body, n),
+            "secondary",
+          ),
+        ),
+        button(
+          "Управление местными копиями",
+          () => org.localNotes(),
+          "secondary",
+        ),
+      );
+    });
+    async function poll() {
+      if (!live()) return;
+      if (!document.hidden) await sync();
+      if (live()) setTimeout(poll, 5000);
+    }
+    poll();
+  }
   const showAI = assistantChat(panel, request, me, toDraft);
   function openAssistant() {
     if (feed.showing()) {
@@ -786,13 +1070,14 @@ function messenger(user, me) {
       history.replaceState(null, "", "/");
     }
     if (panel.querySelector(".ai-log")) return;
-    if (!active) {
+    if (!active && !panel.querySelector(".saved-log")) {
       savedScroll = list.scrollTop;
       history.pushState({ chat: true }, "", "/");
     }
     active = null;
     root.classList.add("opened");
     showAI();
+    paintPanel();
     drawList();
   }
   const reloadPeople = () =>
@@ -1286,15 +1571,34 @@ function messenger(user, me) {
         }
       }),
     );
-    const styles = ["default", "sea", "violet", "forest"];
+    const styles = [
+      "default",
+      "sea",
+      "violet",
+      "forest",
+      "dusk",
+      "night",
+      "dots",
+      "plain",
+    ];
     const choices = div("wallpapers");
     function paint(value) {
       document.documentElement.dataset.wall = value;
+      paintPanel();
       Array.from(choices.children).forEach((b, i) =>
         b.setAttribute("aria-pressed", String(styles[i] === value)),
       );
     }
-    ["Обычный", "Море", "Сирень", "Лес"].forEach((label, i) => {
+    [
+      "Обычный",
+      "Море",
+      "Сирень",
+      "Лес",
+      "Закат",
+      "Космос",
+      "Горошек",
+      "Без узора",
+    ].forEach((label, i) => {
       const b = button(
         label,
         () => {
@@ -1310,6 +1614,106 @@ function messenger(user, me) {
       choices.append(b);
     });
     paint(document.documentElement.dataset.wall || "default");
+    const palettes = div("style-palette");
+    for (const [key, label] of [
+      ["blue", "Лазурь"],
+      ["jade", "Нефрит"],
+      ["plum", "Аметист"],
+      ["ember", "Закат"],
+    ]) {
+      const btn = button(
+        label,
+        () => {
+          document.documentElement.dataset.palette = key;
+          try {
+            localStorage.setItem("gyert-palette", key);
+          } catch {
+            /* session */
+          }
+          for (const child of palettes.children)
+            child.setAttribute("aria-pressed", String(child === btn));
+        },
+        "palette-" + key,
+      );
+      btn.setAttribute(
+        "aria-pressed",
+        String((document.documentElement.dataset.palette || "blue") === key),
+      );
+      palettes.append(btn);
+    }
+    const size = el("input", {
+      type: "range",
+      min: "14",
+      max: "22",
+      step: "2",
+      value: document.documentElement.dataset.chatSize || "16",
+      ariaLabel: "Размер текста сообщений",
+    });
+    const sample = div(
+      "style-preview",
+      text("p", "Как тебе новый фон?"),
+      text("p", "Оставим этот!"),
+    );
+    size.oninput = () => {
+      document.documentElement.dataset.chatSize = size.value;
+      try {
+        localStorage.setItem("gyert-chat-size", size.value);
+      } catch {
+        /* session */
+      }
+    };
+    const custom = el("input", {
+      type: "file",
+      accept: "image/jpeg,image/png,image/webp",
+      hidden: true,
+    });
+    const note = text(
+      "small",
+      "Фото хранится в этом браузере для текущего аккаунта. Выбирай несекретные изображения.",
+    );
+    custom.onchange = async () => {
+      const file = custom.files[0];
+      custom.value = "";
+      if (!file) return;
+      try {
+        if (
+          file.size > 10000000 ||
+          !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+        )
+          throw Error();
+        const pic = await createImageBitmap(file);
+        const ratio = Math.min(1, 1440 / Math.max(pic.width, pic.height));
+        const canvas = el("canvas", {
+          width: Math.max(1, Math.round(pic.width * ratio)),
+          height: Math.max(1, Math.round(pic.height * ratio)),
+        });
+        canvas
+          .getContext("2d")
+          .drawImage(pic, 0, 0, canvas.width, canvas.height);
+        pic.close();
+        if (closed || !custom.isConnected) return;
+        localStorage.setItem(wallKey, canvas.toDataURL("image/jpeg", 0.76));
+        paint("photo");
+        localStorage.setItem("gyert-wall", "photo");
+        note.textContent = "Фото установлено на этом устройстве.";
+      } catch {
+        note.textContent =
+          "Не удалось сохранить фон. Выбери JPG, PNG или WebP до 10 МБ и проверь свободное место.";
+      }
+    };
+    const clearPhoto = button(
+      "Удалить фото фона",
+      () => {
+        try {
+          localStorage.removeItem(wallKey);
+          choices.firstChild.click();
+          note.textContent = "Фото удалено.";
+        } catch {
+          note.textContent = "Хранилище недоступно.";
+        }
+      },
+      "secondary",
+    );
     const appearance = el(
       "details",
       { className: "account-group appearance" },
@@ -1317,6 +1721,15 @@ function messenger(user, me) {
       div("org-entry", text("span", "Светлая и тёмная тема"), theme()),
       text("small", "Фон чатов на этом устройстве"),
       choices,
+      custom,
+      button("Выбрать своё фото", () => custom.click(), "secondary"),
+      clearPhoto,
+      note,
+      text("small", "Цвет сообщений"),
+      palettes,
+      text("small", "Размер текста"),
+      size,
+      sample,
     );
     menu.after(appearance);
     const filter = dialog.querySelector(".settings-search");
@@ -1509,7 +1922,19 @@ function messenger(user, me) {
         text("span", "Ассистент", "ai-caption"),
       ),
     );
+    const favorites = button("", () => openSaved(), "saved-contact");
+    favorites.append(
+      div("saved-icon", symbol("bookmark")),
+      div(
+        "summary",
+        text("strong", "Избранное"),
+        text("span", savedDraft ? "Черновик" : "Личный чат", "ai-caption"),
+      ),
+    );
     list.replaceChildren(
+      ...(org.all() && (!term || "избранное".includes(term))
+        ? [favorites]
+        : []),
       ...(org.all() && (!term || "gyertai".includes(term)) ? [ai] : []),
       ...results.map((row) => {
         const line = button(
@@ -1721,7 +2146,7 @@ function messenger(user, me) {
       feed.close();
       history.replaceState(null, "", "/");
     }
-    if (!active && !panel.querySelector(".ai-log")) {
+    if (!active && !panel.querySelector(".ai-log,.saved-log")) {
       savedScroll = list.scrollTop;
       history.pushState({ chat: true }, "", "/");
     }
@@ -2203,6 +2628,7 @@ function messenger(user, me) {
       files.selection,
       form,
     );
+    paintPanel();
     function nearEnd() {
       return (
         historyBox.scrollHeight -
