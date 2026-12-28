@@ -644,9 +644,20 @@ function messenger(user, me) {
     replies = new Map();
   const presence = createPresence({ user, request });
   const wallKey = "gyert-wall-photo-" + user.id;
+  function wallForChat(id) {
+    try {
+      return localStorage.getItem(wallKey + "-" + id) || "";
+    } catch {
+      return "";
+    }
+  }
   function paintPanel() {
+    panel.dataset.wall =
+      (active && wallForChat(active.id)) ||
+      document.documentElement.dataset.wall ||
+      "default";
     panel.querySelector(".personal-wall")?.remove();
-    if (document.documentElement.dataset.wall !== "photo") return;
+    if (panel.dataset.wall !== "photo") return;
     try {
       const src = localStorage.getItem(wallKey);
       if (src?.startsWith("data:image/jpeg;base64,"))
@@ -848,7 +859,9 @@ function messenger(user, me) {
       "Сохранить текст",
     );
     const legacy = el("details", { className: "saved-old", hidden: true });
-    const tools = div("saved-options", searchSaved, legacy, error);
+    const sources = div("saved-sources");
+    let filterSource = null;
+    const tools = div("saved-options", searchSaved, sources, legacy, error);
     panel.replaceChildren(
       div(
         "top",
@@ -900,8 +913,29 @@ function messenger(user, me) {
       const offset = log.scrollTop;
       const frag = document.createDocumentFragment();
       let last;
+      const groups = new Map();
+      for (const n of entries.values())
+        groups.set(n.source, (groups.get(n.source) || 0) + 1);
+      if (!groups.has(filterSource)) filterSource = null;
+      const chip = (key, label) => {
+        const b = button(label, () => {
+          filterSource = key;
+          draw(true);
+        });
+        b.setAttribute("aria-pressed", String(key === filterSource));
+        return b;
+      };
+      sources.replaceChildren();
+      if (groups.size > 1)
+        sources.append(
+          chip(null, "Все"),
+          ...[...groups].map(([key, count]) =>
+            chip(key, (key || "Мои заметки") + " · " + count),
+          ),
+        );
       for (const n of entries.values()) {
-        if (!n.body.toLowerCase().includes(term)) continue;
+        if (filterSource !== null && filterSource !== n.source) continue;
+        if (!(n.source + " " + n.body).toLowerCase().includes(term)) continue;
         const day = date(n.time);
         if (last !== day) frag.append(text("small", day, "saved-day"));
         last = day;
@@ -923,6 +957,7 @@ function messenger(user, me) {
         frag.append(
           div(
             "saved-bubble",
+            n.source ? text("strong", n.source) : null,
             text("p", n.body, "org-saved-body"),
             div(
               "saved-actions",
@@ -1023,6 +1058,7 @@ function messenger(user, me) {
         }
         if (!live()) return;
         searchSaved.value = "";
+        filterSource = null;
         legacy.open = false;
         await sync(true);
       } catch (e) {
@@ -2258,6 +2294,30 @@ function messenger(user, me) {
       "",
       () => {
         people.person(person(), security);
+        const wall = el(
+          "select",
+          { ariaLabel: "Обои этого чата" },
+          ...Object.entries({
+            "": "Как в настройках",
+            sea: "Море",
+            violet: "Сирень",
+            forest: "Лес",
+            night: "Космос",
+            dots: "Горошек",
+            dusk: "Закат",
+            plain: "Без узора",
+          }).map(([value, label]) => el("option", { value }, label)),
+        );
+        wall.value = wallForChat(id);
+        wall.onchange = () => {
+          try {
+            localStorage.setItem(wallKey + "-" + id, wall.value);
+            paintPanel();
+          } catch {
+            wall.value = wallForChat(id);
+            wall.after(text("small", "Хранилище недоступно"));
+          }
+        };
         const quick = (caption, fn) =>
           button(
             caption,
@@ -2274,6 +2334,7 @@ function messenger(user, me) {
             quick("Видео", () => head.querySelector(".call-video")?.click()),
             quick("Поиск", () => toggleSearch(true)),
           ),
+          el("label", {}, "Обои этого чата на устройстве", wall),
           materials(),
         );
         dialog
@@ -2598,7 +2659,17 @@ function messenger(user, me) {
       user,
       row,
       queue,
-      saveText: org.saveText,
+      saveText: async (body) => {
+        const key = crypto.randomUUID();
+        const armor = await packSaved(
+          me,
+          key,
+          body,
+          Date.now(),
+          "@" + row.username,
+        );
+        await request("saved", { id: key, armor });
+      },
       async removeMessage(m) {
         try {
           await request(path + "/messages/" + m.id + "/delete", {});

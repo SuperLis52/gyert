@@ -589,6 +589,13 @@ async function run() {
       "https://gyert.ru/",
     );
     await left.keyboard.press("Escape");
+    await left.locator(".appearance>summary").click();
+    await left.locator(".wall-night").click();
+    await left.locator(".palette-jade").click();
+    await expect(left.locator("html")).toHaveAttribute("data-palette", "jade");
+    await left.locator(".wall-default").click();
+    await left.locator(".palette-blue").click();
+    await left.locator(".appearance>summary").click();
     await left.locator(".settings-search").fill("Папки");
     await expect(left.locator(".edit-profile")).toBeHidden();
     await left.locator(".settings-search").fill("dev");
@@ -673,6 +680,17 @@ async function run() {
   await fields.nth(0).fill(a.username);
   await fields.nth(1).fill(a.password);
   await paired.locator(".card form button").click();
+  if (ci) {
+    stage = "saved-device";
+    await paired.locator(".saved-contact").click();
+    await paired.locator(".org-note").fill("Тест синхронизации");
+    await paired.locator(".org-note-add").click();
+    await expect(paired.locator(".saved-bubble p")).toHaveText(
+      "Тест синхронизации",
+      { timeout },
+    );
+    await paired.goBack();
+  }
   stage = "automatic-recovery";
   await paired.locator(".row").click();
   await expect(paired.locator(".bubble")).toHaveCount(ci ? 40 : 6, { timeout });
@@ -912,15 +930,19 @@ async function run() {
     await expect(left.locator(".gifts-launch")).toHaveCount(0);
     await left.locator(".org-saved").click();
     await expect(left.locator(".org-note")).toBeVisible({ timeout });
+    await expect(left.locator(".saved-bubble p").last()).toHaveText(
+      "Тест синхронизации",
+      { timeout },
+    );
     await left.locator(".org-note").fill("Сохранено в Gyert");
     await left.locator(".org-note-add").click();
-    await expect(left.locator(".saved-bubble p")).toHaveText(
+    await expect(left.locator(".saved-bubble p").last()).toHaveText(
       "Сохранено в Gyert",
       { timeout },
     );
     await left.goBack();
     await left.locator(".saved-contact").click();
-    await expect(left.locator(".saved-bubble p")).toHaveText(
+    await expect(left.locator(".saved-bubble p").last()).toHaveText(
       "Сохранено в Gyert",
       { timeout },
     );

@@ -1776,9 +1776,8 @@ dialog[open]:has(.emoji-palette) {
   --wash: #129669;
   --mist: #a5ba38;
 }
-:root:is([data-wall="sea"], [data-wall="violet"], [data-wall="forest"])
-  .shell
-  .panel
+.shell
+  .panel:is([data-wall="sea"], [data-wall="violet"], [data-wall="forest"])
   :is(.history, .ai-log) {
   background:
     radial-gradient(
@@ -2207,24 +2206,24 @@ dialog.photo-viewer[open] {
   font-size: var(--chat-font, 16px);
 }
 .wallpapers .wall-dusk,
-:root[data-wall="dusk"] .shell .panel :is(.history, .ai-log) {
+.shell .panel[data-wall="dusk"] :is(.history, .ai-log) {
   background:
     radial-gradient(ellipse at 10% 85%, #d6764a, transparent 58%),
     linear-gradient(145deg, #302855, #9b4167);
 }
 .wallpapers .wall-night,
-:root[data-wall="night"] .shell .panel :is(.history, .ai-log) {
+.shell .panel[data-wall="night"] :is(.history, .ai-log) {
   background:
     radial-gradient(#ffffff55 1px, transparent 1.5px) 0 0/39px 39px,
     radial-gradient(ellipse at 75% 22%, #304277, #080f22 80%);
 }
 .wallpapers .wall-dots,
-:root[data-wall="dots"] .shell .panel :is(.history, .ai-log) {
+.shell .panel[data-wall="dots"] :is(.history, .ai-log) {
   background:
     radial-gradient(#ffffff44 2px, transparent 2.5px) 0 0/22px 22px,
     linear-gradient(120deg, #267b80, #236083);
 }
-:root[data-wall="plain"] .shell .panel :is(.history, .ai-log) {
+.shell .panel[data-wall="plain"] :is(.history, .ai-log) {
   background: var(--surface);
 }
 .panel:has(.personal-wall) {
@@ -2240,6 +2239,30 @@ dialog.photo-viewer[open] {
   object-fit: cover;
   opacity: 0.65;
 }
-:root[data-wall="photo"] .shell .panel :is(.history, .ai-log) {
+.shell .panel[data-wall="photo"] :is(.history, .ai-log) {
   background: transparent;
+}
+.saved-sources {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.saved-sources button {
+  flex: none;
+  padding: 7px 12px;
+  border-radius: 20px;
+  margin-block: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+.saved-sources [aria-pressed="true"] {
+  background: var(--shine);
+  color: white;
+}
+.saved-bubble > strong {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
 }

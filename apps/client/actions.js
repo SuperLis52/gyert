@@ -356,7 +356,24 @@ export function chatActions({
       ),
       m.body.trim() ? copy(m.body, "Скопировать текст") : null,
       m.body.trim() && saveText
-        ? button("В избранное", () => saveText(m.body), "secondary msg-save")
+        ? button(
+            "В избранное",
+            async (e) => {
+              const b = e.currentTarget;
+              b.disabled = true;
+              try {
+                await saveText(m.body);
+                b.textContent = "Сохранено в Избранном";
+                setTimeout(() => {
+                  if (b.isConnected && dialog.open) close();
+                }, 650);
+              } catch {
+                b.disabled = false;
+                b.textContent = "Не сохранено · повторить";
+              }
+            },
+            "secondary msg-save",
+          )
         : null,
       own
         ? button(

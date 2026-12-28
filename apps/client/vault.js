@@ -430,11 +430,11 @@ export async function syncEnvelope(me, wrap) {
   if (test.getFingerprint() !== me.pub.getFingerprint()) throw Error();
   return armor;
 }
-export async function packSaved(me, id, body, time = Date.now()) {
+export async function packSaved(me, id, body, time = Date.now(), source = "") {
   if (!body.trim() || [...body].length > 4000) throw Error("limit");
   return pgp.encrypt({
     message: await pgp.createMessage({
-      text: JSON.stringify(["gyert-saved-1", me.id, id, body, time]),
+      text: JSON.stringify(["gyert-saved-1", me.id, id, body, time, source]),
     }),
     encryptionKeys: me.pub,
     signingKeys: me.secret,
@@ -450,11 +450,13 @@ export async function unpackSaved(me, id, armor) {
   });
   if (signatures.length !== 1) throw Error();
   await signatures[0].verified;
-  const [tag, owner, key, body, time] = JSON.parse(data);
+  const [tag, owner, key, body, time, source = ""] = JSON.parse(data);
   if (
     tag !== "gyert-saved-1" ||
     owner !== me.id ||
     key !== id ||
+    typeof source !== "string" ||
+    source.length > 64 ||
     typeof body !== "string" ||
     !body.trim() ||
     [...body].length > 4000 ||
@@ -462,5 +464,5 @@ export async function unpackSaved(me, id, armor) {
     !Number.isFinite(new Date(time).getTime())
   )
     throw Error();
-  return { id, body, time };
+  return { id, body, time, source };
 }
