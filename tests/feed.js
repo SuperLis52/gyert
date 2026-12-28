@@ -41,6 +41,8 @@ export async function testFeed({ api, pool, a, b, c, app, host }) {
   await flag("like");
   await flag("like");
   await flag("save");
+  await list(b, "?scope=following");
+  await list(b, "?scope=personal");
   const saved = (await list(b, "?scope=saved"))[0];
   assert.equal(saved.likes, 1);
   assert.equal(saved.liked, true);

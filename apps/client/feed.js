@@ -21,6 +21,8 @@ export const encode = (file) =>
   });
 const scopes = [
   ["all", "Лента"],
+  ["personal", "Для тебя"],
+  ["following", "Свои"],
   ["saved", "Сохранённые"],
   ["mine", "Мои"],
 ];
@@ -282,9 +284,13 @@ export function createFeed({ root, side, dock, dialog, request, people }) {
                   ? "Здесь будут твои видео"
                   : scope === "saved"
                     ? "Нет сохранённых видео"
-                    : "Пока нет видео",
+                    : scope === "personal"
+                      ? "Здесь появятся популярные ролики и новые видео любимых авторов"
+                      : scope === "following"
+                        ? "Пока нет видео от контактов и каналов"
+                        : "Пока нет видео",
             ),
-            scope !== "saved" && !post
+            ["mine", "all"].includes(scope) && !post
               ? button("Добавить видео", choose, "primary")
               : button("В ленту", () => load("all"), "secondary"),
           ),

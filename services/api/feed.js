@@ -141,7 +141,7 @@ export function feed(app, { pool, limit, events }, secured, asset) {
         /^(?:-[12]|[1-9][0-9]{0,18})$/.test(before) &&
         BigInt(before) <= 9223372036854775807n,
     );
-    check(["all", "mine", "saved"].includes(scope));
+    check(["all", "mine", "saved", "personal", "following"].includes(scope));
     if (publisher !== undefined && publisher !== "studio") uuid(publisher);
     const { rows } = await pool.query(
       `SELECT p.id,p.seq::text AS cursor,p.caption,p.duration,p.created_at,
@@ -158,7 +158,8 @@ export function feed(app, { pool, limit, events }, secured, asset) {
      FROM feed_posts p LEFT JOIN rooms ch ON ch.id=p.channel LEFT JOIN users u ON u.id=p.author LEFT JOIN profiles v ON v.user_id=u.id
      WHERE ${visible} AND p.seq<$2 AND ($3::uuid IS NULL OR p.id=$3)
      AND ($5::text IS NULL OR coalesce(p.channel::text,p.author::text,'studio')=$5)
-     AND ($4='all' OR ($4='mine' AND p.author=$1) OR ($4='saved' AND EXISTS(SELECT 1 FROM feed_flags f WHERE f.post=p.id AND f.actor=$1 AND f.kind='save')))
+     AND ($4='all' OR ($4='following' AND (EXISTS(SELECT FROM room_members m WHERE m.user_id=$1 AND m.room_id=p.channel) OR (p.channel IS NULL AND EXISTS(SELECT FROM contacts co WHERE co.owner=$1 AND co.peer=p.author)))) OR
+     ($4='personal' AND p.author IS DISTINCT FROM $1 AND (EXISTS(SELECT FROM room_members m WHERE m.user_id=$1 AND m.room_id=p.channel) OR EXISTS(SELECT FROM feed_flags ff JOIN feed_posts fp ON fp.id=ff.post WHERE ff.actor=$1 AND ff.kind IN ('like','save') AND fp.id<>p.id AND coalesce(fp.channel,fp.author)=coalesce(p.channel,p.author)) OR (SELECT count(*) FROM feed_flags pop WHERE pop.post=p.id AND pop.kind='like')>=2)) OR ($4='mine' AND p.author=$1) OR ($4='saved' AND EXISTS(SELECT 1 FROM feed_flags f WHERE f.post=p.id AND f.actor=$1 AND f.kind='save')))
      ORDER BY p.seq DESC LIMIT 13`,
       [
         r.user.id,

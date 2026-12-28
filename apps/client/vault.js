@@ -430,11 +430,59 @@ export async function syncEnvelope(me, wrap) {
   if (test.getFingerprint() !== me.pub.getFingerprint()) throw Error();
   return armor;
 }
-export async function packSaved(me, id, body, time = Date.now(), source = "") {
+export async function sealSavedFile(
+  me,
+  id,
+  file,
+  source = "",
+  shape = "original",
+) {
+  if (!file.size || file.size > fileLimit)
+    throw Object.assign(Error(), { status: 413 });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const attachment = metadata({
+    id,
+    name: safeName(file.name),
+    size: file.size,
+    hash: await digest(bytes),
+    shape,
+    thumb: null,
+  });
+  const media = await pgp.encrypt({
+    message: await pgp.createMessage({ binary: bytes }),
+    encryptionKeys: me.pub,
+    signingKeys: me.secret,
+  });
+  const armor = await packSaved(
+    me,
+    id,
+    attachment.name,
+    Date.now(),
+    source,
+    attachment,
+  );
+  return { id, armor, media };
+}
+export async function packSaved(
+  me,
+  id,
+  body,
+  time = Date.now(),
+  source = "",
+  attachment = null,
+) {
   if (!body.trim() || [...body].length > 4000) throw Error("limit");
   return pgp.encrypt({
     message: await pgp.createMessage({
-      text: JSON.stringify(["gyert-saved-1", me.id, id, body, time, source]),
+      text: JSON.stringify([
+        "gyert-saved-1",
+        me.id,
+        id,
+        body,
+        time,
+        source,
+        attachment,
+      ]),
     }),
     encryptionKeys: me.pub,
     signingKeys: me.secret,
@@ -450,7 +498,8 @@ export async function unpackSaved(me, id, armor) {
   });
   if (signatures.length !== 1) throw Error();
   await signatures[0].verified;
-  const [tag, owner, key, body, time, source = ""] = JSON.parse(data);
+  const [tag, owner, key, body, time, source = "", attachment = null] =
+    JSON.parse(data);
   if (
     tag !== "gyert-saved-1" ||
     owner !== me.id ||
@@ -464,5 +513,6 @@ export async function unpackSaved(me, id, armor) {
     !Number.isFinite(new Date(time).getTime())
   )
     throw Error();
-  return { id, body, time, source };
+  if (attachment !== null && metadata(attachment).id !== id) throw Error();
+  return { id, body, time, source, attachment };
 }

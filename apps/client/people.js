@@ -103,7 +103,9 @@ export function createPeople({
   function identity(p) {
     const info = text(
       "small",
-      "Основатель и разработчик Gyert",
+      p.username === "nik"
+        ? "Разработчик Gyert"
+        : "Основатель и разработчик Gyert",
       "developer-info",
     );
     info.hidden = true;
@@ -120,7 +122,7 @@ export function createPeople({
     badge.append(
       el("img", { src: "/mark.svg", alt: "", width: 24, height: 24 }),
     );
-    const dev = p.username === "dev";
+    const dev = ["dev", "nik"].includes(p.username);
     return div(
       "profile-heading",
       portrait(p),

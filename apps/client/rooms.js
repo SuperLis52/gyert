@@ -1,4 +1,4 @@
-import { button, clock, date, div, el, icon, text } from "./ui.js";
+import { copy, button, clock, date, div, el, icon, text } from "./ui.js";
 
 const info =
   "Публикации и @имя автора видны всем пользователям Gyert. Сервер хранит текст без сквозного шифрования.";
@@ -228,6 +228,41 @@ export function rooms({ dialog, request, channel }) {
           container.append(
             button("Настроить бота", () => edit(bot), "secondary"),
           );
+        if (data.mine) {
+          const output = div("bot-secret");
+          const rotate = async (enabled) => {
+            if (
+              !window.confirm(
+                enabled
+                  ? "Выпустить ключ Bot API? Старый перестанет работать."
+                  : "Отключить ключ Bot API?",
+              )
+            )
+              return;
+            const result = await request(path, {
+              action: "token",
+              enabled,
+              id: bot.id,
+            });
+            if (!current(output)) return;
+            output.replaceChildren(
+              ...(enabled
+                ? [
+                    text(
+                      "small",
+                      "Скопируй сейчас. Ключ позволяет публиковать в этом чате.",
+                    ),
+                    copy(result.token, "Скопировать ключ"),
+                  ]
+                : [text("small", "Ключ отключён")]),
+            );
+          };
+          container.append(
+            action("Выпустить ключ Bot API", () => rotate(true)),
+            action("Отозвать ключ", () => rotate(false)),
+            output,
+          );
+        }
       }
       function edit(bot) {
         const name = el("input", {
@@ -441,7 +476,7 @@ export function rooms({ dialog, request, channel }) {
         "room-tools",
         text(
           "small",
-          "@" +
+          (p.bot_name ? "Бот · " + p.bot_name + " · @" : "@") +
             p.username +
             " · " +
             date(p.created_at) +
@@ -462,9 +497,9 @@ export function rooms({ dialog, request, channel }) {
           ),
         );
       }
-      if (room.mine || p.mine) moderate("Удалить", "remove");
+      if (room.mine || room.moderator || p.mine) moderate("Удалить", "remove");
       if (!p.mine) moderate("Пожаловаться и скрыть", "report");
-      if (room.mine)
+      if (room.mine || room.moderator)
         tools.append(
           action(
             p.pinned ? "Открепить" : "Закрепить",
@@ -501,6 +536,7 @@ export function rooms({ dialog, request, channel }) {
       }
       return div("room-post", tools, text("p", p.body), reactions);
     }
+    let seenSeq;
     async function refresh(scroll = false) {
       const n = ++revision;
       const params = new URLSearchParams();
@@ -530,7 +566,45 @@ export function rooms({ dialog, request, channel }) {
       const bottom =
         scroll || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
       const offset = feed.scrollTop;
-      controls.replaceChildren();
+      controls.replaceChildren(
+        copy("https://gyert.ru/#room/" + id, "Пригласить"),
+      );
+      if (data.mine)
+        controls.append(
+          button(
+            "Администраторы",
+            () => {
+              const username = el("input", {
+                placeholder: "@участник",
+                maxLength: 33,
+              });
+              const change = async (name, enabled) => {
+                await request(path, {
+                  action: "moderator",
+                  username: name,
+                  enabled,
+                });
+                if (current(username)) view(id);
+              };
+              show(
+                "Администраторы",
+                () => view(id),
+                text(
+                  "small",
+                  "Участники с этой ролью могут публиковать, закреплять и удалять сообщения.",
+                ),
+                username,
+                action("Назначить", () => change(username.value, true)),
+                ...data.moderators.map((m) =>
+                  action("Снять роль · @" + m.username, () =>
+                    change(m.username, false),
+                  ),
+                ),
+              );
+            },
+            "secondary",
+          ),
+        );
       if (data.mine || data.hasBots)
         controls.append(
           action("Боты", async () => {
@@ -568,7 +642,7 @@ export function rooms({ dialog, request, channel }) {
             await refresh(true);
           }),
         );
-      if (data.mine || (group && data.joined)) {
+      if (data.mine || data.moderator || (group && data.joined)) {
         if (!composer.contains(input))
           composer.replaceChildren(input, send, tools);
       } else composer.replaceChildren();
@@ -581,6 +655,18 @@ export function rooms({ dialog, request, channel }) {
           ),
         );
       feed.scrollTop = bottom ? feed.scrollHeight : offset;
+      const last = data.posts.at(-1);
+      if (
+        data.joined &&
+        last &&
+        last.seq !== seenSeq &&
+        !document.hidden &&
+        !params.size &&
+        feed.scrollHeight - feed.scrollTop - feed.clientHeight < 5
+      ) {
+        await request(path, { action: "read", seq: String(last.seq) });
+        seenSeq = last.seq;
+      }
     }
     show(
       "Публичный чат",

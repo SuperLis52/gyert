@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mayMessage } from "../services/api/profiles.js";
 import {
   readBook,
+  sealSavedFile,
+  decryptFile,
   packSaved,
   unpackSaved,
   packAI,
@@ -270,6 +272,24 @@ export async function testProfiles({
       await api("saved", a.cookie, { id, armor: null });
       assert.equal((await api(path, a.cookie)).data[0].armor, null);
       await api("saved", a.cookie, item, 409);
+      const file = await sealSavedFile(
+        alice,
+        randomUUID(),
+        new File(["test"], "note.txt"),
+      );
+      await api("saved", a.cookie, file);
+      const url = "saved/" + file.id + "/file";
+      await api(url, b.cookie, undefined, 404);
+      const { attachment } = await unpackSaved(alice, file.id, file.armor);
+      const bytes = await decryptFile(
+        alice,
+        {},
+        { sender_id: alice.id, attachment },
+        (await api(url, a.cookie)).data.body,
+      );
+      assert.equal(new TextDecoder().decode(bytes), "test");
+      await api("saved", a.cookie, { id: file.id, armor: null });
+      await api(url, a.cookie, undefined, 404);
     },
   );
   await t.test(

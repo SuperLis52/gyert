@@ -1,6 +1,12 @@
 import { normalizePortrait } from "./portrait.js";
 import { el, div, button, text, icon } from "./ui.js";
-import { fileLimit, safeName, encryptFile, decryptFile } from "./vault.js";
+import {
+  fileLimit,
+  safeName,
+  sealSavedFile,
+  encryptFile,
+  decryptFile,
+} from "./vault.js";
 import { t } from "./ru.js";
 
 // Never embed arbitrary content, URLs, markup, SVG or PDF in a chat page.
@@ -283,7 +289,7 @@ export function attachPicker({ input, dialog, problem }) {
   return { choose, picker, attach, selection, clear, get: () => staged };
 }
 
-export function fileCard(msg, me, peer, request, dialog) {
+export function fileCard(msg, me, peer, request, dialog, saved = false) {
   const file = msg.attachment;
   const open = button(
     "",
@@ -306,7 +312,9 @@ export function fileCard(msg, me, peer, request, dialog) {
       dialog.showModal();
       try {
         const { body } = await request(
-          "dialogs/" + peer.chat + "/attachments/" + file.id,
+          saved
+            ? "saved/" + file.id + "/file"
+            : "dialogs/" + peer.chat + "/attachments/" + file.id,
         );
         const bytes = await decryptFile(me, peer, msg, body);
         if (!state.isConnected || !dialog.open) return;
@@ -316,6 +324,33 @@ export function fileCard(msg, me, peer, request, dialog) {
           state.before(viewMedia(url, kind, file.shape, file.name));
         }
         state.textContent = t.downloadHint;
+        if (!saved && !msg.expires_at) {
+          const save = button(
+            "В избранное",
+            async () => {
+              save.disabled = true;
+              try {
+                const item = await sealSavedFile(
+                  me,
+                  crypto.randomUUID(),
+                  new File([bytes], file.name),
+                  peer.chat,
+                  file.shape,
+                );
+                await request("saved", item);
+                save.textContent = "Сохранено в Избранном";
+              } catch (e) {
+                save.textContent =
+                  e.status === 413
+                    ? "Место закончилось"
+                    : "Повторить сохранение";
+                save.disabled = false;
+              }
+            },
+            "secondary save-attachment",
+          );
+          dialog.append(save);
+        }
         dialog.append(
           button(
             t.saveFile,
@@ -349,7 +384,11 @@ export function fileCard(msg, me, peer, request, dialog) {
       text("small", sizeLabel(file.size) + " · " + t.openFile),
     ),
   );
-  if (file.shape === "circle" && /^Кружок\.(mp4|webm)$/i.test(file.name))
+  if (
+    !saved &&
+    file.shape === "circle" &&
+    /^Кружок\.(mp4|webm)$/i.test(file.name)
+  )
     return clip(msg, me, peer, request, open);
   return open;
 }

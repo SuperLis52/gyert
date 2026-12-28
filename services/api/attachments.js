@@ -215,7 +215,7 @@ export async function mediaQuota(c, owner, additional, feed = false) {
     `SELECT
   coalesce(sum(bytes) FILTER(WHERE sender_id=$1),0) AS personal,
   coalesce(sum(bytes),0) AS total,coalesce(sum(bytes) FILTER(WHERE is_feed),0) AS videos
-  FROM (SELECT sender_id,bytes,false AS is_feed FROM attachments UNION ALL SELECT author,bytes,true FROM feed_posts UNION ALL SELECT author,bytes,true FROM stories) AS usage`,
+  FROM (SELECT sender_id,bytes,false AS is_feed FROM attachments UNION ALL SELECT author,bytes,true FROM feed_posts UNION ALL SELECT author,bytes,true FROM stories UNION ALL SELECT owner,octet_length(media),false FROM saved_messages WHERE media IS NOT NULL) AS usage`,
     [owner],
   );
   check(

@@ -279,7 +279,7 @@ export function organizer({ me, dialog, chats, changed, open, cloud }) {
     const archive = data.archive.includes(row.id);
     const pinned = data.pins?.includes(row.id);
     sheet(
-      "@" + row.username,
+      row.title || "@" + row.username,
       button(
         pinned ? "Открепить чат" : "Закрепить чат",
         () =>
@@ -421,7 +421,8 @@ export function organizer({ me, dialog, chats, changed, open, cloud }) {
       ),
       ...rows.map((r) =>
         button(
-          "@" + r.username + (data.archive.includes(r.id) ? " · Архив" : ""),
+          (r.title || "@" + r.username) +
+            (data.archive.includes(r.id) ? " · Архив" : ""),
           () => organize(r),
           "secondary org-chat",
         ),

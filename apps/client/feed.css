@@ -714,3 +714,13 @@ dialog[open]:has(.publisher-header) {
   font-size: 0.7rem;
   color: #deefff;
 }
+.reel-tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.reel-tabs button {
+  flex: none;
+  white-space: nowrap;
+}

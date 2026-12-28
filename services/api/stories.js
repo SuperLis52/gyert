@@ -121,7 +121,8 @@ export function stories(
     const {
       rows: [item],
     } = await pool.query(
-      `SELECT s.author,s.caption,s.mime,s.expires_at,v.liked,
+      `SELECT s.author,s.caption,s.mime,s.expires_at,v.liked,v.reaction,
+    CASE WHEN s.author=$1 THEN (SELECT json_object_agg(reaction,total) FROM (SELECT reaction,count(*) AS total FROM story_audience WHERE story=s.id AND reaction IS NOT NULL GROUP BY reaction) x) END AS reactions,
     CASE WHEN s.author=$1 THEN (SELECT count(*)::int FROM story_audience WHERE story=s.id AND seen) END views,
     CASE WHEN s.author=$1 THEN (SELECT count(*)::int FROM story_audience WHERE story=s.id AND liked) END likes
      ${access} AND s.id=$2`,
@@ -147,12 +148,23 @@ export function stories(
   });
   app.post(root + "/:id", secured, async (r) => {
     limit("story-mark:" + r.user.id, 75);
-    const liked = r.body?.liked;
+    const liked = r.body?.liked,
+      reaction = r.body?.reaction;
+    check(
+      reaction === undefined ||
+        [null, "🔥", "😂", "👏", "😮", "🥰"].includes(reaction),
+    );
     check(liked === undefined || typeof liked === "boolean");
     const result = await pool.query(
-      `UPDATE story_audience SET seen=true,liked=coalesce($3,liked)
-    WHERE viewer=$1 AND story=$2 AND EXISTS(SELECT 1 ${access} AND s.id=$2) RETURNING liked`,
-      [r.user.id, uuid(r.params.id), liked ?? null],
+      `UPDATE story_audience SET seen=true,liked=coalesce($3,liked),reaction=CASE WHEN $4 THEN $5 ELSE reaction END
+    WHERE viewer=$1 AND story=$2 AND EXISTS(SELECT 1 ${access} AND s.id=$2) RETURNING liked,reaction`,
+      [
+        r.user.id,
+        uuid(r.params.id),
+        liked ?? null,
+        reaction !== undefined,
+        reaction ?? null,
+      ],
     );
     check(result.rows.length, 404);
     return result.rows[0];

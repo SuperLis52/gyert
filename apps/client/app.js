@@ -10,6 +10,7 @@ import { createPeople } from "./people.js";
 import { rooms } from "./rooms.js";
 import { attachPicker, uploadFile, fileCard } from "./media.js";
 import {
+  sealSavedFile,
   packSaved,
   unpackSaved,
   verifiedContact,
@@ -666,11 +667,33 @@ function messenger(user, me) {
       /* storage unavailable */
     }
   }
+  let joinedRooms = [];
+  function allRows() {
+    return [...chats, ...joinedRooms].sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+  }
+  async function reloadJoined() {
+    if (closed || document.hidden) return;
+    try {
+      const rows = await request("rooms/joined");
+      if (!closed && JSON.stringify(rows) !== JSON.stringify(joinedRooms)) {
+        joinedRooms = rows;
+        drawList();
+      }
+    } catch {
+      /* Keep the last list while offline. */
+    }
+  }
+  async function pollRooms() {
+    await reloadJoined();
+    if (!closed) setTimeout(pollRooms, 15000);
+  }
   const org = organizer({
     cloud: openSaved,
     me,
     dialog,
-    chats: () => chats,
+    chats: allRows,
     changed: () => {
       drawList();
       loadPreviews();
@@ -861,7 +884,43 @@ function messenger(user, me) {
     const legacy = el("details", { className: "saved-old", hidden: true });
     const sources = div("saved-sources");
     let filterSource = sourceFilter;
-    const tools = div("saved-options", searchSaved, sources, legacy, error);
+    const upload = el("input", { type: "file", hidden: true });
+    const attach = icon(
+      "clip",
+      () => upload.click(),
+      "icon saved-attach",
+      "Добавить файл до 5 МБ",
+    );
+    upload.onchange = async () => {
+      const file = upload.files[0];
+      upload.value = "";
+      if (!file) return;
+      attach.disabled = true;
+      error.textContent = "Шифруем файл…";
+      try {
+        const item = await sealSavedFile(me, crypto.randomUUID(), file);
+        await request("saved", item);
+        error.textContent = "";
+        filterSource = null;
+        searchSaved.value = "";
+        await sync(true);
+      } catch (e) {
+        error.textContent =
+          e.status === 413
+            ? "Лимит файла 5 МБ. Проверь размер и доступное место."
+            : "Файл не сохранён.";
+      } finally {
+        attach.disabled = false;
+      }
+    };
+    const tools = div(
+      "saved-options",
+      upload,
+      searchSaved,
+      sources,
+      legacy,
+      error,
+    );
     panel.replaceChildren(
       div(
         "top",
@@ -883,7 +942,7 @@ function messenger(user, me) {
       ),
       tools,
       log,
-      div("composer", field, send),
+      div("composer", attach, field, send),
     );
     paintPanel();
     drawList();
@@ -979,9 +1038,18 @@ function messenger(user, me) {
         });
         frag.append(
           div(
-            "saved-bubble",
+            "saved-bubble" + (n.attachment ? " saved-media" : ""),
             n.source ? text("strong", originName(n.source)) : null,
-            text("p", n.body, "org-saved-body"),
+            n.attachment
+              ? fileCard(
+                  { ...n, sender_id: me.id },
+                  me,
+                  {},
+                  request,
+                  dialog,
+                  true,
+                )
+              : text("p", n.body, "org-saved-body"),
             div(
               "saved-actions",
               copy(n.body),
@@ -1969,8 +2037,10 @@ function messenger(user, me) {
   function drawList() {
     const pos = list.scrollTop;
     const term = clean(search).toLocaleLowerCase(t.locale);
-    org.updateCounts(chats);
-    const results = org.filter(chats).filter((row) => {
+    const combined = allRows();
+    org.updateCounts(combined);
+    const results = org.filter(combined).filter((row) => {
+      if (row.kind) return row.title.toLocaleLowerCase(t.locale).includes(term);
       if (!term) return true;
       const p = people.find(row.peer_id, row.username);
       return [p.nickname, p.alias, p.username].some((value) =>
@@ -2011,7 +2081,9 @@ function messenger(user, me) {
             }
             open(row);
           },
-          "row" + (active?.id === row.id ? " chosen" : ""),
+          row.kind
+            ? "room-contact"
+            : "row" + (active?.id === row.id ? " chosen" : ""),
         );
         line.dataset.dialog = row.id;
         const time =
@@ -2021,6 +2093,28 @@ function messenger(user, me) {
                 day: "numeric",
                 month: "short",
               });
+        if (row.kind) {
+          const label = row.kind === "group" ? "Группа" : "Канал";
+          line.append(
+            div("saved-icon", symbol("community")),
+            div(
+              "summary",
+              text("strong", row.title),
+              text(
+                "span",
+                label + (!hidePreview && row.body ? " · " + row.body : ""),
+                "snippet",
+              ),
+            ),
+            div(
+              "meta",
+              text("small", time),
+              row.unread ? text("b", String(row.unread)) : null,
+            ),
+          );
+          org.bind(line, row);
+          return line;
+        }
         const person = people.find(row.peer_id, row.username);
         const temporary =
           typingChats.has(row.id) || drafts.get(row.id) || replies.has(row.id);
@@ -2206,6 +2300,11 @@ function messenger(user, me) {
     }
   }
   function open(row) {
+    if (row.kind) {
+      rooms({ dialog, request, channel: row.id });
+      dialog.addEventListener("close", reloadJoined, { once: true });
+      return;
+    }
     if (feed.showing()) {
       feed.close();
       history.replaceState(null, "", "/");
@@ -2538,8 +2637,10 @@ function messenger(user, me) {
               : text("span", ["", "▶", "♫", "↗"][category]),
             text("strong", name),
           );
+          if (thumb && category === 1) b.classList.add("gallery-tile");
           cards.push(b);
         }
+        result.classList.toggle("media-grid", mode === 1);
         result.replaceChildren(
           ...(cards.length
             ? cards
@@ -2705,7 +2806,7 @@ function messenger(user, me) {
           problem.textContent = errorText(e);
         }
       },
-      chats: () => chats,
+      chats: allRows,
       jumpTo,
       older,
       active: () => active === current,
@@ -3121,6 +3222,12 @@ function messenger(user, me) {
     (s) => (network.textContent = t[s] ?? ""),
     () => exit(t.again),
   );
+  pollRooms();
+  const invite = location.hash.match(/^#room\/([a-f0-9-]{36})$/i);
+  if (invite) {
+    history.replaceState(null, "", "/");
+    open({ kind: "room", id: invite[1] });
+  }
   const clip = location.hash.match(/^#clip\/([a-f0-9-]{36})$/i);
   if (clip) {
     history.replaceState(null, "", "/");

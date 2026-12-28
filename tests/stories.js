@@ -37,6 +37,10 @@ export async function testStories({ t, api, pool, a, b, c, chat }) {
       await api(path, b.cookie, { liked: true });
       const own = (await api(path, a.cookie)).data;
       assert.equal(own.views, 1);
+      await api(path, b.cookie, { reaction: "🔥" });
+      assert.equal((await api(path, a.cookie)).data.reactions["🔥"], 1);
+      assert.equal((await api(path, b.cookie)).data.reactions, null);
+      await api(path, b.cookie, { reaction: null });
       assert.equal(own.likes, 1);
       assert.equal((await api(path, b.cookie)).data.views, null);
       await api(path, b.cookie, {}, 404, {}, "DELETE");

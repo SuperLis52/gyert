@@ -108,6 +108,46 @@ export async function testRooms({ t, api, pool, a, b, c }) {
         a.data.username,
       );
       await api(path, a.cookie, { action: "leave" }, 403);
+      const role = {
+        action: "moderator",
+        username: b.data.username,
+        enabled: true,
+      };
+      await api(path, b.cookie, role, 403);
+      await api(path, a.cookie, role);
+      await api(path, b.cookie, { ...publish, nonce: randomUUID() });
+      await api(path, a.cookie, { ...role, enabled: false });
+      await api(path, b.cookie, { ...publish, nonce: randomUUID() }, 403);
+      const bot = (
+        await api(path, a.cookie, {
+          action: "bot",
+          name: "Новости",
+          greeting: "Привет",
+          commands: [{ command: "/start", answer: "Да" }],
+        })
+      ).data;
+      const issue = { action: "token", enabled: true, id: bot.id };
+      await api(path, b.cookie, issue, 403);
+      const token = (await api(path, a.cookie, issue)).data.token;
+      const headers = { authorization: "Bearer " + token };
+      const post = { text: "Новости дня", nonce: randomUUID() };
+      await api("bots/send", "", post, 401);
+      const sent = await api("bots/send", "", post, 200, headers);
+      assert.equal(
+        (await api("bots/send", "", post, 200, headers)).data.id,
+        sent.data.id,
+      );
+      await api(path, a.cookie, { ...issue, enabled: false });
+      await api("bots/send", "", post, 401, headers);
+      const last = (await api(path, b.cookie)).data.posts.at(-1);
+      assert.equal(last.bot_name, "Новости");
+      const joined = async () =>
+        (await api("rooms/joined", b.cookie)).data.find(
+          (x) => x.id === path.slice(6),
+        );
+      assert.ok((await joined()).unread > 0);
+      await api(path, b.cookie, { action: "read", seq: String(last.seq) });
+      assert.equal((await joined()).unread, 0);
     },
   );
 }

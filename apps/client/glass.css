@@ -2019,6 +2019,7 @@ dialog.photo-viewer[open] {
   );
   padding: 20px 10px 12px;
 }
+.room-contact,
 .saved-contact {
   display: flex;
   width: 100%;
@@ -2030,6 +2031,7 @@ dialog.photo-viewer[open] {
   background: transparent;
   color: var(--ink);
 }
+.room-contact:hover,
 .saved-contact:hover,
 .shell:has(.saved-log) .saved-contact {
   background: var(--tint);
@@ -2265,4 +2267,88 @@ dialog.photo-viewer[open] {
   display: block;
   font-size: 0.85rem;
   margin-bottom: 4px;
+}
+.room-contact .saved-icon {
+  flex: none;
+}
+.room-contact .summary {
+  min-width: 0;
+  flex: 1;
+}
+.room-contact .summary > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.media-grid small {
+  grid-column: 1/-1;
+}
+.media-grid .material-entry {
+  min-width: 0;
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 12px;
+}
+.media-grid .material-entry strong {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+}
+.media-grid .gallery-tile {
+  position: relative;
+}
+.media-grid .gallery-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.media-grid .gallery-tile strong {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: 5px;
+  color: white;
+  background: #0009;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .room-contact,
+  .saved-contact,
+  .material-entry,
+  .room-controls button,
+  .story-reactions button {
+    transition:
+      transform 0.15s ease,
+      background-color 0.18s ease;
+  }
+  :is(
+    .room-contact,
+    .saved-contact,
+    .material-entry,
+    .room-controls button,
+    .story-reactions button
+  ):active {
+    transform: scale(0.97);
+  }
+  .rooms,
+  .saved-log {
+    animation: room-arrive 0.18s ease-out;
+  }
+  @keyframes room-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
 }

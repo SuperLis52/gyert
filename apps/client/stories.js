@@ -403,6 +403,12 @@ export function createStories({ root, user, people, request }) {
       if (own) {
         status.textContent +=
           " · Просмотры " + story.views + " · Нравится " + story.likes;
+        if (story.reactions)
+          status.textContent +=
+            " · " +
+            Object.entries(story.reactions)
+              .map(([emoji, total]) => emoji + " " + total)
+              .join(" ");
         footer.append(
           button(
             "Удалить",
@@ -420,6 +426,32 @@ export function createStories({ root, user, people, request }) {
           ),
         );
       } else {
+        const reactions = div("story-reactions");
+        let selected = story.reaction;
+        for (const emoji of ["🔥", "😂", "👏", "😮", "🥰"]) {
+          const pick = button(emoji, async () => {
+            reactions.inert = true;
+            try {
+              selected = (
+                await request(path, {
+                  reaction: selected === emoji ? null : emoji,
+                })
+              ).reaction;
+              for (const node of reactions.children)
+                node.setAttribute(
+                  "aria-pressed",
+                  String(node.textContent === selected),
+                );
+            } catch (e) {
+              status.textContent = message(e);
+            } finally {
+              reactions.inert = false;
+            }
+          });
+          pick.setAttribute("aria-pressed", String(emoji === selected));
+          reactions.append(pick);
+        }
+        footer.append(reactions);
         let liked = story.liked;
         const like = button(
           "♥ Нравится",

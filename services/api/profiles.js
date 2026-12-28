@@ -1,3 +1,4 @@
+import { mediaQuota } from "./attachments.js";
 import { normalizePortrait } from "../../apps/client/portrait.js";
 import argon from "argon2";
 import { readKey, readMessage } from "openpgp";
@@ -65,12 +66,12 @@ function validatePatch(patch) {
   }
 }
 
-async function privateEnvelope(pool, owner, value) {
+async function privateEnvelope(pool, owner, value, max = 130000) {
   if (value === null || value === undefined) return;
   check(
     typeof value === "string" &&
       value.length >= 200 &&
-      value.length <= 130000 &&
+      value.length <= max &&
       /^[\x20-\x7e\r\n]+$/.test(value),
   );
   check(
@@ -423,28 +424,50 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
       )
     ).rows;
   });
-  app.post(savedPath, { ...secured, bodyLimit: 33000 }, async (r) => {
+  app.get(savedPath + "/:id/file", secured, async (r) => {
+    limit("saved-file:" + r.user.id, 40);
+    const { rows } = await pool.query(
+      "SELECT media AS body FROM saved_messages WHERE owner=$1 AND id=$2 AND media IS NOT NULL",
+      [r.user.id, uuid(r.params.id)],
+    );
+    check(rows.length, 404);
+    return rows[0];
+  });
+  app.post(savedPath, { ...secured, bodyLimit: 7900000 }, async (r) => {
     const owner = r.user.id;
     limit("saved-write:" + owner, 60);
-    const { id, armor } = payload(r.body, ["id", "armor"]);
+    const {
+      id,
+      armor,
+      media = null,
+    } = payload(r.body, ["id", "armor", "media"]);
     const key = uuid(id);
     return locked(pool, owner, async (c) => {
       if (armor === null) {
         await c.query(
-          "UPDATE saved_messages SET armor=NULL,seq=DEFAULT WHERE owner=$1 AND id=$2 AND armor IS NOT NULL",
+          "UPDATE saved_messages SET armor=NULL,media=NULL,seq=DEFAULT WHERE owner=$1 AND id=$2 AND armor IS NOT NULL",
           [owner, key],
         );
         return { ok: true };
       }
       check(typeof armor === "string" && armor.length <= 30000);
       await privateEnvelope(c, owner, armor);
+      if (media !== null) {
+        limit("saved-upload:" + owner, 12);
+        check(typeof media === "string");
+        await privateEnvelope(c, owner, media, 7500000);
+      }
       const old = await c.query(
-        "SELECT armor FROM saved_messages WHERE owner=$1 AND id=$2",
+        "SELECT armor,media FROM saved_messages WHERE owner=$1 AND id=$2",
         [owner, key],
       );
       if (old.rowCount) {
-        check(old.rows[0].armor === armor, 409);
+        check(old.rows[0].armor === armor && old.rows[0].media === media, 409);
         return { ok: true };
+      }
+      if (media) {
+        await c.query("SELECT pg_advisory_xact_lock(734854)");
+        await mediaQuota(c, owner, media.length);
       }
       const quota = await c.query(
         "SELECT count(*) AS total FROM saved_messages WHERE owner=$1 AND armor IS NOT NULL",
@@ -452,8 +475,8 @@ export function profiles(app, { pool, events, limit, passwordWork }, secured) {
       );
       check(Number(quota.rows[0].total) < 2000, 413);
       await c.query(
-        "INSERT INTO saved_messages(owner,id,armor) VALUES($1,$2,$3)",
-        [owner, key, armor],
+        "INSERT INTO saved_messages(owner,id,armor,media) VALUES($1,$2,$3,$4)",
+        [owner, key, armor, media],
       );
       return { ok: true };
     });
