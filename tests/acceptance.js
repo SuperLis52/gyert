@@ -915,6 +915,10 @@ async function run() {
       await expect(left.locator(".room-post p")).toHaveText("Привет", {
         timeout,
       });
+      await expect(
+        left.locator(".panel .room-thread .room-feed"),
+      ).toBeVisible();
+      await left.locator(".channel-menu").click();
       await left.getByRole("button", { name: "Боты", exact: true }).click();
       await left.getByText("Создать бота", { exact: true }).click();
       await left.getByLabel("Имя бота", { exact: true }).fill("Тест");
@@ -925,16 +929,24 @@ async function run() {
       await left.locator(".bot-card").click();
       await left.locator(".bot-keys button").click();
       await expect(left.locator(".bot-log")).toContainText("Подсказка");
-      await left.keyboard.press("Escape");
+      await left.goBack();
     }
-    await expect(left.locator(".room-contact").first()).toBeVisible({
+    await expect(
+      left.locator(".room-contact[data-dialog]").first(),
+    ).toBeVisible({
       timeout,
     });
-    await left.locator(".room-contact").first().click();
+    await left.locator(".id-bot").click();
+    await left.locator(".id-form input").fill("@" + a.username);
+    await left.locator(".id-form button").click();
+    await expect(left.locator(".id-turn .id-reply")).toContainText("ID ");
+    await left.goBack();
+    await left.locator(".room-contact[data-dialog]").first().click();
+    await left.locator(".channel-menu").click();
     await expect(
       left.getByRole("button", { name: "Администраторы", exact: true }),
     ).toBeVisible({ timeout });
-    await left.keyboard.press("Escape");
+    await left.goBack();
     await expect(left.locator(".gifts-launch")).toHaveCount(0);
     await left.locator(".org-saved").click();
     await expect(left.locator(".org-note")).toBeVisible({ timeout });

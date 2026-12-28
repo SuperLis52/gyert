@@ -18,7 +18,7 @@ function clean(raw, max, min = 1) {
 
 // $1 is always the authenticated viewer. No direct-message keys or bodies
 // ever pass through these routes. Do not expose the subscriber list.
-const summary = `SELECT r.id,r.title,r.kind,r.updated_at,
+const summary = `SELECT r.id,r.title,r.verified,r.kind,r.updated_at,
  EXISTS(SELECT FROM room_members WHERE room_id=r.id AND user_id=$1 AND moderator) AS moderator,r.owner_id=$1 AS mine,u.username,
  EXISTS(SELECT FROM room_members WHERE room_id=r.id AND user_id=$1) AS joined,
  (SELECT count(*)::int FROM room_members WHERE room_id=r.id) AS members

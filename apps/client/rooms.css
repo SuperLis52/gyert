@@ -221,3 +221,132 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.room-thread,
+.room-thread > .rooms {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  gap: 0;
+  overflow: auto;
+}
+.room-thread .top .summary {
+  flex: 1;
+  min-width: 0;
+}
+.room-thread .top h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.room-thread .room-feed {
+  flex: 1;
+  min-height: 96px;
+  max-height: none;
+  padding: 16px var(--gap);
+  scroll-padding-bottom: 16px;
+}
+.room-thread .room-post {
+  background: var(--paper);
+  align-self: center;
+  width: min(100%, 620px);
+  border-radius: 20px;
+  box-shadow: 0 2px 6px #0001;
+  padding: 12px 16px;
+}
+.room-thread .room-post p {
+  line-height: 1.42;
+  margin: 6px 0;
+}
+.room-thread .room-feed > p,
+.room-bottom:not(:empty) {
+  text-align: center;
+  padding: 12px;
+  background: var(--paper);
+}
+.room-bottom button {
+  width: min(440px, 100%);
+  color: var(--accent);
+}
+.room-compose:not(:empty) {
+  background: var(--paper);
+  padding: 10px var(--gap) max(10px, env(safe-area-inset-bottom));
+  max-height: 45dvh;
+  overflow: auto;
+}
+.room-compose textarea {
+  min-width: 0;
+  border-radius: 20px;
+  padding: 10px 14px;
+  resize: none;
+}
+.room-compose .primary {
+  flex: 0 0 auto;
+  border-radius: 22px;
+}
+.room-compose .room-ai:not([open]) {
+  padding: 3px 12px;
+  font-size: 0.8rem;
+}
+.room-menu:not([open]),
+.room-menu > summary,
+.room-thread .error:empty {
+  display: none;
+}
+.room-menu[open] {
+  background: var(--paper);
+  padding: 12px;
+  max-height: 40dvh;
+  overflow: auto;
+}
+.room-menu input {
+  width: 100%;
+  margin: 8px 0;
+}
+.room-thread .bot-panel,
+.room-thread > .rooms:not(:has(.room-feed)) > :not(.top) {
+  padding: 12px;
+}
+.channel-check {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: #1674de;
+  color: white;
+  font: bold 12px/1 system-ui;
+  width: 17px;
+  height: 17px;
+  margin-inline-start: 5px;
+}
+.room-contact.chosen {
+  background: var(--tint);
+}
+.id-history {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+.id-reply,
+.id-query {
+  border-radius: 18px;
+  padding: 12px 16px;
+  width: fit-content;
+  max-width: 85%;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+}
+.id-query {
+  margin: 0 0 10px auto;
+  background: var(--shine);
+  color: white;
+}
+.id-form input {
+  flex: 1;
+  min-width: 0;
+}
+.id-form .primary {
+  width: auto;
+}

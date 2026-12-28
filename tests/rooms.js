@@ -97,9 +97,15 @@ export async function testRooms({ t, api, pool, a, b, c }) {
     },
   );
   await t.test(
-    "channels only accept owner publications even for subscribers",
+    "channels allow the owner and appointed admins to publish, excluding subscribers",
     async () => {
       const path = await create("channel");
+      assert.equal((await api(path, a.cookie)).data.verified, false);
+      const lookup = (
+        await api("bots/identity", a.cookie, { username: b.data.username })
+      ).data;
+      assert.equal(lookup.username, b.data.username);
+      assert.match(lookup.number, /^[1-9][0-9]*$/);
       await api(path, b.cookie, { action: "join" });
       await api(path, b.cookie, { ...publish, mine: true }, 403);
       await api(path, a.cookie, publish);

@@ -146,7 +146,7 @@ export function feed(app, { pool, limit, events }, secured, asset) {
     const { rows } = await pool.query(
       `SELECT p.id,p.seq::text AS cursor,p.caption,p.duration,p.created_at,
      CASE WHEN p.channel IS NULL THEN u.username END AS username,
-     CASE WHEN p.channel IS NOT NULL THEN ch.title WHEN p.studio IS NOT NULL THEN 'Gyert'
+     coalesce(ch.verified,false) AS verified, CASE WHEN p.channel IS NOT NULL THEN ch.title WHEN p.studio IS NOT NULL THEN 'Gyert'
        WHEN v.public_nickname OR v.visibility='everyone' OR u.id=$1 THEN v.nickname ELSE '' END AS nickname,
      CASE WHEN $5::text IS NOT NULL THEN p.cover END AS cover,p.studio,p.channel,coalesce(p.channel,p.author)::text AS publisher,
      CASE p.studio WHEN 1 THEN 'Орбита' WHEN 2 THEN 'Дюны' END AS title,

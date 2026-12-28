@@ -17,7 +17,7 @@ async function start() {
     statement_timeout: 10000,
   });
   pool.on("error", () => console.error("database connection interrupted"));
-  await migrate(pool);
+  const report = await migrate(pool);
   await provisionFounder(pool, process.env);
   await transferNumber(pool, process.env.GYERT_NUMBER_TRANSFER);
   if (
@@ -31,6 +31,20 @@ async function start() {
       })
     )
       console.log("Account reservation committed");
+  }
+  if (report) {
+    const {
+      rows: [counts],
+    } = await pool.query(`SELECT count(*)::int AS accounts,
+ count(*) FILTER(WHERE u.created_at>(SELECT created_at FROM users WHERE username='nik'))::int AS since_nik,
+ count(*) FILTER(WHERE u.created_at>now()-interval '24 hours')::int AS day,
+ count(*) FILTER(WHERE n.number=38)::int AS has38,
+ (SELECT count(*)::int FROM rooms WHERE verified) AS official,
+ (SELECT count(*)::int FROM rooms JOIN users ON owner_id=users.id WHERE username='dev' AND kind='channel' AND title='Ellis Zamotti') AS personal
+ FROM identities i JOIN users u ON u.id=i.user_id LEFT JOIN account_numbers n ON n.user_id=u.id`);
+    console.log(
+      "Gyert totals " + JSON.stringify({ ...counts, personal_action: report }),
+    );
   }
   const app = await createApp(pool, process.env);
   const cleanup = setInterval(() => {

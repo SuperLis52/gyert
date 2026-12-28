@@ -324,28 +324,7 @@ export function createPeople({
     );
   }
   function myHeader() {
-    const links = div(
-      "account-links",
-      copy(location.origin + "/" + self.username, "Ссылка по @имени"),
-    );
-    if (self.number)
-      links.append(
-        copy(location.origin + "/id/" + self.number, "Вечная ссылка"),
-      );
-    return [
-      identity(self),
-      qrButton(self),
-      el(
-        "details",
-        { className: "share-profile" },
-        text("summary", "Ссылки на профиль"),
-        links,
-        text(
-          "small",
-          "Ссылка по @имени изменится вместе с юзернеймом. Вечная ссылка останется прежней.",
-        ),
-      ),
-    ];
+    return [identity(self), qrButton(self)];
   }
   function changeUsername() {
     const previous = self.username;
@@ -413,7 +392,7 @@ export function createPeople({
       ),
       text(
         "small",
-        "После смены входи по новому имени. Прежнее имя и ссылку по нему сможет занять другой человек. Ник, вечная ссылка и чаты сохранятся.",
+        "После смены входи по новому имени. Прежнее имя и ссылку по нему сможет занять другой человек. Ник, ID и чаты сохранятся.",
       ),
       el("label", {}, "Текущий пароль", password),
       save,
@@ -983,7 +962,7 @@ export function createPeople({
     const input = el("input", {
       type: "search",
       className: "contact-search",
-      placeholder: "Поиск по нику или @имени",
+      placeholder: "Поиск по нику или @юзернейму",
       ariaLabel: t.contacts,
     });
     const list = div("people-list");
@@ -1039,7 +1018,7 @@ export function createPeople({
             ),
             text(
               "small",
-              query ? "Попробуй другой ник или @имя." : t.emptyPeople,
+              query ? "Попробуй другой ник или @юзернейм." : t.emptyPeople,
             ),
           ),
         );

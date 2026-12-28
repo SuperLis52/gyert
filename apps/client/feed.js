@@ -1,4 +1,4 @@
-import { rooms } from "./rooms.js";
+import { rooms, channelTitle } from "./rooms.js";
 import { button, el, div, text, icon, mark, avatar, symbol } from "./ui.js";
 
 const max = 5 * 1024 * 1024;
@@ -26,7 +26,15 @@ const scopes = [
   ["saved", "Сохранённые"],
   ["mine", "Мои"],
 ];
-export function createFeed({ root, side, dock, dialog, request, people }) {
+export function createFeed({
+  root,
+  side,
+  dock,
+  dialog,
+  request,
+  people,
+  navigate,
+}) {
   const wrap = el("section", { className: "reels", ariaLabel: "Видео" });
   const track = div("reel-track"),
     toast = el("output", { className: "reel-toast" });
@@ -409,7 +417,9 @@ export function createFeed({ root, side, dock, dialog, request, people }) {
           : avatar(item.nickname || item.username),
       div(
         "by-copy",
-        text("strong", item.nickname || "@" + item.username),
+        item.channel
+          ? channelTitle({ ...item, title: item.nickname })
+          : text("strong", item.nickname || "@" + item.username),
         text(
           "small",
           item.studio
@@ -614,13 +624,14 @@ export function createFeed({ root, side, dock, dialog, request, people }) {
         if (!opened()) return;
         header.append(
           avatar(room.title),
-          text("strong", room.title),
+          channelTitle(room),
           text("small", "Подписчики · " + room.members),
         );
         controls.append(
           button(
             "Открыть канал",
-            () => rooms({ dialog, request, channel: id }),
+            () =>
+              navigate ? navigate(id) : rooms({ dialog, request, channel: id }),
             "primary visit-channel",
           ),
         );

@@ -7,7 +7,7 @@ import { createCalls } from "./calls.js";
 import { chatActions } from "./actions.js";
 import { installPanel, circleButton, voiceButton } from "./phone.js";
 import { createPeople } from "./people.js";
-import { rooms } from "./rooms.js";
+import { rooms, channelTitle } from "./rooms.js";
 import { attachPicker, uploadFile, fileCard } from "./media.js";
 import {
   sealSavedFile,
@@ -564,7 +564,7 @@ function messenger(user, me) {
         history.back();
         return;
       }
-      if (panel.querySelector(".ai-log,.saved-log")) {
+      if (panel.querySelector(".ai-log,.saved-log,.room-thread,.id-history")) {
         history.back();
         return;
       }
@@ -596,7 +596,7 @@ function messenger(user, me) {
       icon(
         "community",
         () => {
-          rooms({ dialog, user, request });
+          rooms({ dialog, user, request, navigate: openRoom });
           dialog.addEventListener("close", reloadJoined, { once: true });
         },
         "community",
@@ -624,6 +624,7 @@ function messenger(user, me) {
     dialog,
     request,
     people: () => people,
+    navigate: openRoom,
   });
   let active = null,
     chats = [],
@@ -853,7 +854,10 @@ function messenger(user, me) {
       feed.close();
       history.replaceState(null, "", "/");
     }
-    if (!active && !panel.querySelector(".ai-log,.saved-log")) {
+    if (
+      !active &&
+      !panel.querySelector(".ai-log,.saved-log,.room-thread,.id-history")
+    ) {
       savedScroll = list.scrollTop;
       history.pushState({ chat: true }, "", "/");
     }
@@ -1205,7 +1209,10 @@ function messenger(user, me) {
       history.replaceState(null, "", "/");
     }
     if (panel.querySelector(".ai-log")) return;
-    if (!active && !panel.querySelector(".saved-log")) {
+    if (
+      !active &&
+      !panel.querySelector(".saved-log,.room-thread,.id-history")
+    ) {
       savedScroll = list.scrollTop;
       history.pushState({ chat: true }, "", "/");
     }
@@ -1545,7 +1552,7 @@ function messenger(user, me) {
         previewToggle,
       ),
       installPanel(),
-      presence.setting(),
+
       ["dev", "nik"].includes(user.username)
         ? el(
             "details",
@@ -2059,6 +2066,15 @@ function messenger(user, me) {
         text("span", "Ассистент", "ai-caption"),
       ),
     );
+    const idBot = button("", openIdBot, "room-contact id-bot");
+    idBot.append(
+      div("saved-icon", "ID"),
+      div(
+        "summary",
+        channelTitle({ title: "@GyertIDBot", verified: true, bot: true }),
+        text("span", "Узнать ID по юзернейму", "snippet"),
+      ),
+    );
     const favorites = button("", () => openSaved(), "saved-contact");
     favorites.append(
       div("saved-icon", symbol("bookmark")),
@@ -2073,6 +2089,7 @@ function messenger(user, me) {
         ? [favorites]
         : []),
       ...(org.all() && (!term || "gyertai".includes(term)) ? [ai] : []),
+      ...(org.all() && (!term || "@gyertidbot".includes(term)) ? [idBot] : []),
       ...results.map((row) => {
         const line = button(
           "",
@@ -2085,7 +2102,10 @@ function messenger(user, me) {
             open(row);
           },
           row.kind
-            ? "room-contact"
+            ? "room-contact" +
+                (panel.querySelector(".room-thread")?.dataset.room === row.id
+                  ? " chosen"
+                  : "")
             : "row" + (active?.id === row.id ? " chosen" : ""),
         );
         line.dataset.dialog = row.id;
@@ -2102,7 +2122,7 @@ function messenger(user, me) {
             div("saved-icon", symbol("community")),
             div(
               "summary",
-              text("strong", row.title),
+              channelTitle(row),
               text(
                 "span",
                 label + (!hidePreview && row.body ? " · " + row.body : ""),
@@ -2302,17 +2322,120 @@ function messenger(user, me) {
       }
     }
   }
-  function open(row) {
-    if (row.kind) {
-      rooms({ dialog, request, channel: row.id });
-      dialog.addEventListener("close", reloadJoined, { once: true });
-      return;
+  const idHistory = [];
+  function openIdBot() {
+    if (dialog.open) dialog.close();
+    if (!root.classList.contains("opened")) {
+      savedScroll = list.scrollTop;
+      history.pushState({ chat: true }, "", "/");
     }
+    active = null;
+    root.classList.add("opened");
+    const log = div("history id-history"),
+      field = el("input", {
+        placeholder: "@юзернейм",
+        ariaLabel: "Юзернейм",
+        maxLength: 33,
+        required: true,
+        autocomplete: "off",
+      });
+    const submit = el(
+      "button",
+      { type: "submit", className: "primary" },
+      "Отправить",
+    );
+    const form = el("form", { className: "composer id-form" }, field, submit);
+    const draw = () => {
+      log.replaceChildren(
+        text("p", "Пришли @юзернейм, и я покажу ID аккаунта.", "id-reply"),
+        ...idHistory.map(({ name, answer, number }) =>
+          div(
+            "id-turn",
+            text("p", name, "id-query"),
+            div(
+              "id-reply",
+              text("p", answer),
+              number ? copy(number, "Скопировать ID") : null,
+            ),
+          ),
+        ),
+      );
+      log.scrollTop = log.scrollHeight;
+    };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      const name = field.value.trim();
+      if (!name) return;
+      field.value = "";
+      submit.disabled = true;
+      const turn = { name, answer: "Ищу…" };
+      idHistory.push(turn);
+      if (idHistory.length > 40) idHistory.shift();
+      draw();
+      try {
+        const result = await request("bots/identity", {
+          username: name.replace(/^@/, ""),
+        });
+        turn.number = result.number;
+        turn.answer = "@" + result.username + " · ID " + result.number;
+      } catch (e) {
+        turn.answer =
+          e.status === 429
+            ? "Слишком много запросов. Попробуй позже."
+            : e.status === 400 || e.status === 404
+              ? "Аккаунт не найден. Проверь @юзернейм."
+              : "Нет связи. Попробуй ещё раз.";
+      } finally {
+        submit.disabled = false;
+        draw();
+      }
+    };
+    panel.replaceChildren(
+      div(
+        "top",
+        icon("back", () => history.back()),
+        div(
+          "summary",
+          channelTitle({ title: "@GyertIDBot", verified: true, bot: true }),
+          text("small", "Системный бот · История до выхода"),
+        ),
+      ),
+      log,
+      form,
+    );
+    draw();
+    drawList();
+  }
+  function openRoom(id) {
+    if (dialog.open) dialog.close();
+    const fromFeed = feed.showing();
+    if (fromFeed) {
+      feed.close();
+      history.replaceState({ chat: true }, "", "/");
+    }
+    if (!root.classList.contains("opened")) {
+      savedScroll = list.scrollTop;
+      if (!fromFeed) history.pushState({ chat: true }, "", "/");
+    }
+    active = null;
+    root.classList.add("opened");
+    const host = div("room-thread");
+    host.dataset.room = id;
+    panel.replaceChildren(host);
+    rooms({ dialog, request, channel: id, panel: host, changed: reloadJoined });
+    drawList();
+  }
+  function open(row) {
+    if (row.kind) return openRoom(row.id);
     if (feed.showing()) {
       feed.close();
       history.replaceState(null, "", "/");
     }
-    if (!active && !panel.querySelector(".ai-log,.saved-log")) {
+    if (
+      !active &&
+      !panel.querySelector(".ai-log,.saved-log,.room-thread,.id-history")
+    ) {
       savedScroll = list.scrollTop;
       history.pushState({ chat: true }, "", "/");
     }
@@ -3000,14 +3123,27 @@ function messenger(user, me) {
       more.hidden = !rows.length || rows[0].seq === 1;
     }
     function receipts() {
-      const cursor = chats.find((c) => c.id === id)?.peer_read || 0;
+      const cursor = chats.find((c) => c.id === id)?.peer_read;
       for (const node of messages.querySelectorAll(".mine[data-seq]")) {
         const meta = node.querySelector(".bubble-meta small");
         if (meta) {
           meta.dataset.time = meta.textContent.split(" · ")[0];
-          meta.dataset.read = Number(node.dataset.seq) <= cursor ? "yes" : "no";
+          meta.dataset.read =
+            cursor == null
+              ? "hidden"
+              : Number(node.dataset.seq) <= cursor
+                ? "yes"
+                : "no";
           meta.title =
-            meta.dataset.read === "yes" ? "Прочитано" : "Принято сервером";
+            cursor == null
+              ? "Отправлено"
+              : meta.dataset.read === "yes"
+                ? "Прочитано"
+                : "Не прочитано";
+          meta.setAttribute(
+            "aria-label",
+            meta.dataset.time + " · " + meta.title,
+          );
         }
       }
     }

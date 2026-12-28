@@ -2,23 +2,15 @@ import { check, uuid } from "./security.js";
 
 export function channel(pool) {
   const clients = new Map();
-  // Consent is per authenticated session, never inherited by a new device.
-  // This map is transient. A process restart defaults to hidden for everyone.
-  const grants = new Map();
-  function granted(session) {
-    const value = grants.get(session);
-    if (value && value.until <= Date.now()) {
-      grants.delete(session);
-      return;
-    }
-    return value;
-  }
+  const lastSeen = new Map();
   function detach(ws) {
     const u = clients.get(ws);
     clients.delete(ws);
     if (!u) return;
-    const grant = granted(u.session);
-    if (grant) grant.seen = Date.now();
+    lastSeen.set(u.session, {
+      seen: Date.now(),
+      until: +new Date(u.expires_at),
+    });
   }
   function connected(session) {
     for (const [ws, user] of clients)
@@ -26,29 +18,31 @@ export function channel(pool) {
     return false;
   }
   function presence(app, secured, { limit }) {
-    const own = (user) => ({ enabled: !!granted(user.session) });
-    app.get("/api/v1/presence", secured, (r) => own(r.user));
+    // Older clients still use the session-era endpoint. Store the same account preference.
+    app.get("/api/v1/presence", secured, async (r) => ({
+      enabled: !(
+        await pool.query(
+          "SELECT 1 FROM privacy_exceptions WHERE owner=$1 AND peer=$1 AND hide_presence",
+          [r.user.id],
+        )
+      ).rows.length,
+    }));
     app.post("/api/v1/presence", secured, async (r) => {
-      const { session, id, expires_at } = r.user;
       const enabled = r.body?.enabled;
       check(typeof enabled === "boolean");
-      limit("presence-change:" + id, 20);
-      if (enabled) {
-        check(grants.has(session) || grants.size < 3000, 429);
-        grants.set(session, {
-          id,
-          until: Math.min(+new Date(expires_at), Date.now() + 86400000),
-          seen: null,
-        });
-      } else grants.delete(session);
-      return own(r.user);
+      limit("presence-change:" + r.user.id, 20);
+      await pool.query(
+        "INSERT INTO privacy_exceptions(owner,peer,hide_presence) VALUES ($1,$1,$2) ON CONFLICT(owner,peer) DO UPDATE SET hide_presence=excluded.hide_presence",
+        [r.user.id, !enabled],
+      );
+      return { enabled };
     });
     app.get("/api/v1/dialogs/:id/presence", secured, async (r) => {
       const dialog = uuid(r.params.id);
       const viewer = r.user;
       limit("presence-read:" + viewer.id, 60);
       const hidden = { status: "hidden" };
-      if (!granted(viewer.session)) return hidden;
+
       // Only mutual contacts in this dialog, respecting blocks and revocation.
       const { rows } = await pool.query(
         `
@@ -65,13 +59,12 @@ export function channel(pool) {
       `,
         [viewer.id, dialog],
       );
-      if (!granted(viewer.session)) return hidden;
+
       let seen = 0;
       for (const row of rows) {
-        const value = granted(row.id);
-        if (!value) continue;
+        const value = lastSeen.get(row.id);
         if (connected(row.id)) return { status: "online" };
-        if (value.seen) seen = Math.max(seen, value.seen);
+        if (value?.seen) seen = Math.max(seen, value.seen);
       }
       return seen
         ? { status: "offline", last_seen: Math.floor(seen / 60000) * 60000 }
@@ -91,12 +84,13 @@ export function channel(pool) {
   let onRevoke;
   function revoke(id) {
     onRevoke?.(id);
-    grants.delete(id);
+
     for (const [ws, user] of clients)
       if (user.session === id) {
         send(ws, { type: "session.revoked" });
         close(ws, 4001);
       }
+    lastSeen.delete(id);
   }
   function publish(ids, event) {
     for (const [ws, user] of clients) {
@@ -105,7 +99,8 @@ export function channel(pool) {
     }
   }
   const timer = setInterval(async () => {
-    for (const session of grants.keys()) granted(session);
+    for (const [id, value] of lastSeen)
+      if (value.until <= Date.now()) lastSeen.delete(id);
     if (!clients.size) return;
     const snapshot = new Map(clients);
     try {
@@ -156,7 +151,7 @@ export function channel(pool) {
     );
   }
   function stop() {
-    grants.clear();
+    lastSeen.clear();
     clearInterval(timer);
     for (const ws of clients.keys()) close(ws, 1001);
   }

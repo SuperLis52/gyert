@@ -81,6 +81,7 @@ export async function migrate(pool) {
     const applied = new Map(
       rows.map(({ version, checksum }) => [version, checksum]),
     );
+    let report;
     for (const name of files) {
       const sql = await readFile(new URL(name, directory), "utf8");
       const checksum = createHash("sha256").update(sql).digest("hex");
@@ -91,17 +92,22 @@ export async function migrate(pool) {
       if (name === "003_profiles.sql" && applied.size)
         await snapshotBeforeProfiles(c);
       await c.query(sql);
+      if (name === "024_channels.sql")
+        report = (
+          await c.query("SELECT current_setting('gyert.action',true) AS action")
+        ).rows[0].action;
       await c.query("INSERT INTO public.gyert_schema VALUES ($1,$2)", [
         name,
         checksum,
       ]);
     }
+    return report;
   });
 }
 export async function ready(pool) {
   const { rows } = await pool.query(
     `SELECT version FROM public.gyert_schema
-       WHERE version='023_workspace.sql' AND to_regclass('public.saved_messages') IS NOT NULL AND to_regclass('public.key_sync') IS NOT NULL AND to_regclass('public.assistant_history') IS NOT NULL AND to_regclass('public.key_cloud') IS NOT NULL AND to_regclass('public.story_audience') IS NOT NULL AND to_regclass('public.privacy_exceptions') IS NOT NULL AND to_regclass('public.phone_books') IS NOT NULL AND to_regclass('public.feed_posts') IS NOT NULL AND to_regclass('public.provisioned_handles') IS NOT NULL AND to_regclass('public.visible_messages') IS NOT NULL AND to_regclass('public.account_numbers') IS NOT NULL AND to_regclass('public.room_bots') IS NOT NULL AND to_regclass('public.rooms') IS NOT NULL AND to_regclass('public.gifts') IS NOT NULL
+       WHERE version='024_channels.sql' AND to_regclass('public.saved_messages') IS NOT NULL AND to_regclass('public.key_sync') IS NOT NULL AND to_regclass('public.assistant_history') IS NOT NULL AND to_regclass('public.key_cloud') IS NOT NULL AND to_regclass('public.story_audience') IS NOT NULL AND to_regclass('public.privacy_exceptions') IS NOT NULL AND to_regclass('public.phone_books') IS NOT NULL AND to_regclass('public.feed_posts') IS NOT NULL AND to_regclass('public.provisioned_handles') IS NOT NULL AND to_regclass('public.visible_messages') IS NOT NULL AND to_regclass('public.account_numbers') IS NOT NULL AND to_regclass('public.room_bots') IS NOT NULL AND to_regclass('public.rooms') IS NOT NULL AND to_regclass('public.gifts') IS NOT NULL
          AND to_regclass('public.messages') IS NOT NULL
          AND to_regclass('public.sessions') IS NOT NULL
          AND to_regclass('public.profiles') IS NOT NULL

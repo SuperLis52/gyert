@@ -4,20 +4,41 @@ const info =
   "Публикации и @имя автора видны всем пользователям Gyert. Сервер хранит текст без сквозного шифрования.";
 const label = (kind) => (kind === "group" ? "Группа" : "Канал");
 
-export function rooms({ dialog, request, channel }) {
+export function channelTitle(row, tag = "strong") {
+  const title = text(tag, row.title);
+  if (row.verified)
+    title.append(
+      el(
+        "span",
+        {
+          className: "channel-check",
+          title: row.bot ? "Официальный бот Gyert" : "Официальный канал Gyert",
+          ariaLabel: row.bot
+            ? "Официальный бот Gyert"
+            : "Официальный канал Gyert",
+        },
+        "✓",
+      ),
+    );
+  return title;
+}
+export function rooms({ dialog, request, channel, panel, navigate, changed }) {
   const screen = div("rooms");
-  dialog.replaceChildren(screen);
-  if (!dialog.open) dialog.showModal();
+  if (panel) panel.replaceChildren(screen);
+  else {
+    dialog.replaceChildren(screen);
+    if (!dialog.open) dialog.showModal();
+  }
   const error = el("small", { className: "error", role: "alert" });
   const current = (node) =>
-    dialog.open && screen.isConnected && screen.contains(node);
+    (panel || dialog.open) && screen.isConnected && screen.contains(node);
   function show(title, back, ...content) {
     screen.replaceChildren(
       div(
         "top",
         back ? icon("back", back) : null,
         text("h2", title),
-        icon("close", () => dialog.close()),
+        panel ? null : icon("close", () => dialog.close()),
       ),
       error,
       ...content.filter((item) => item != null),
@@ -73,7 +94,7 @@ export function rooms({ dialog, request, channel }) {
           ...items.map((item) => {
             const entry = button("", () => view(item.id), "room-row");
             entry.append(
-              text("strong", item.title),
+              channelTitle(item),
               text(
                 "small",
                 [
@@ -363,8 +384,15 @@ export function rooms({ dialog, request, channel }) {
     await reload();
   }
   function view(id) {
+    if (navigate) {
+      navigate(id);
+      return;
+    }
+
     const path = "rooms/" + id;
     const feed = div("room-feed");
+    const menu = el("details", { className: "room-menu" });
+    const bar = div("room-bottom");
     const pin = el("details", { className: "room-pin", hidden: true });
     const search = el("input", {
       type: "search",
@@ -394,6 +422,17 @@ export function rooms({ dialog, request, channel }) {
     let nonce = crypto.randomUUID();
     input.oninput = () => {
       nonce = crypto.randomUUID();
+    };
+    input.onkeydown = (e) => {
+      if (
+        e.key === "Enter" &&
+        !e.shiftKey &&
+        !e.isComposing &&
+        matchMedia("(pointer:fine)").matches
+      ) {
+        e.preventDefault();
+        send.click();
+      }
     };
     const tools = el("details", { className: "room-ai" });
     const output = div("room-ai-result");
@@ -545,7 +584,9 @@ export function rooms({ dialog, request, channel }) {
       const data = await request(path + (params.size ? "?" + params : ""));
       if (!current(feed) || n !== revision) return;
       const group = data.kind === "group";
-      screen.querySelector("h2").textContent = data.title;
+      screen.querySelector("h2").replaceWith(channelTitle(data, "h2"));
+      input.placeholder = group ? "Публичное сообщение" : "Публикация в канале";
+      send.textContent = group ? "Отправить" : "Опубликовать";
       subtitle.textContent =
         label(data.kind) +
         " · @" +
@@ -556,6 +597,7 @@ export function rooms({ dialog, request, channel }) {
       const next = JSON.stringify(data);
       if (stamp === next) return;
       stamp = next;
+      changed?.();
       pin.hidden = !data.pin;
       if (data.pin)
         pin.replaceChildren(
@@ -612,8 +654,9 @@ export function rooms({ dialog, request, channel }) {
             await bots(id).catch(fail);
           }),
         );
+      bar.replaceChildren();
       if (!data.mine)
-        controls.append(
+        (data.joined ? controls : bar).append(
           action(
             data.joined
               ? group
@@ -624,6 +667,7 @@ export function rooms({ dialog, request, channel }) {
                 : "Подписаться",
             async () => {
               await request(path, { action: data.joined ? "leave" : "join" });
+              changed?.();
               await refresh();
             },
           ),
@@ -645,7 +689,11 @@ export function rooms({ dialog, request, channel }) {
       if (data.mine || data.moderator || (group && data.joined)) {
         if (!composer.contains(input))
           composer.replaceChildren(input, send, tools);
-      } else composer.replaceChildren();
+      } else {
+        composer.replaceChildren();
+        if (data.joined)
+          bar.append(text("small", "Публиковать могут только администраторы"));
+      }
       feed.replaceChildren(...data.posts.map((p) => post(p, data)));
       if (!data.posts.length)
         feed.append(
@@ -666,19 +714,39 @@ export function rooms({ dialog, request, channel }) {
       ) {
         await request(path, { action: "read", seq: String(last.seq) });
         seenSeq = last.seq;
+        changed?.();
       }
     }
-    show(
-      "Публичный чат",
-      list,
-      subtitle,
-      text("small", info),
+    menu.append(
+      text("summary", "Меню чата"),
       controls,
       search,
+      text("small", info),
+    );
+    show(
+      "Публичный чат",
+      panel ? () => history.back() : list,
+      menu,
       pin,
       feed,
+      bar,
       composer,
     );
+    const top = screen.querySelector(".top");
+    const heading = div("summary", top.querySelector("h2"), subtitle);
+    top.append(heading);
+    const toggle = button(
+      "•••",
+      () => {
+        menu.open = !menu.open;
+        toggle.setAttribute("aria-expanded", String(menu.open));
+      },
+      "icon channel-menu",
+    );
+    toggle.setAttribute("aria-label", "Меню чата");
+    top.append(toggle);
+    composer.classList.add("room-compose");
+    feed.setAttribute("role", "log");
     async function poll() {
       if (!current(feed)) return;
       if (!document.hidden && !before) {

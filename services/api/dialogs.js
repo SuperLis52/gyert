@@ -30,6 +30,16 @@ const sharedReads = `NOT EXISTS (
     (actor=mb.user_id AND peer=mb.peer_id) OR (actor=mb.peer_id AND peer=mb.user_id))`;
 
 export function dialogs(app, { pool, events, limit }, secured) {
+  app.post("/api/v1/bots/identity", secured, async (r) => {
+    limit("lookup" + r.user.id, 30);
+    const name = lookupName(r.body?.username);
+    const { rows } = await pool.query(
+      `SELECT n.number::text AS number,u.username FROM users u JOIN identities i ON i.user_id=u.id JOIN account_numbers n ON n.user_id=u.id WHERE u.username=$1 AND NOT EXISTS(SELECT FROM blocks WHERE actor=$2 AND peer=u.id OR actor=u.id AND peer=$2)`,
+      [name, r.user.id],
+    );
+    check(rows.length, 404);
+    return rows[0];
+  });
   app.post("/api/v1/users/lookup", secured, async (r) => {
     limit("lookup" + r.user.id, 30);
     if (r.body?.number !== undefined) {

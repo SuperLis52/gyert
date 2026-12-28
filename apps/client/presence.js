@@ -1,8 +1,7 @@
 import { div, text, el } from "./ui.js";
 
 export function createPresence({ request }) {
-  let enabled = false,
-    stopped = false,
+  let stopped = false,
     view,
     pending = false,
     revision = 0;
@@ -25,19 +24,13 @@ export function createPresence({ request }) {
   }
   async function refresh() {
     const target = view;
-    if (
-      stopped ||
-      pending ||
-      !enabled ||
-      document.hidden ||
-      !target?.node.isConnected
-    )
+    if (stopped || pending || document.hidden || !target?.node.isConnected)
       return;
     pending = true;
     const version = revision;
     try {
       const value = await request("dialogs/" + target.chat + "/presence");
-      if (!stopped && enabled && version === revision && target === view)
+      if (!stopped && version === revision && target === view)
         render(target.node, value);
     } catch {
       render(target.node, null);
@@ -56,66 +49,9 @@ export function createPresence({ request }) {
     });
     return node;
   }
-  async function load(toggle, error) {
-    const version = revision;
-    try {
-      const data = await request("presence");
-      if (stopped || version !== revision) return;
-      enabled = data.enabled;
-      if (toggle) {
-        toggle.checked = enabled;
-        toggle.disabled = false;
-      }
-      if (enabled) refresh();
-      else if (view) render(view.node, null);
-    } catch {
-      if (error) error.textContent = "Не удалось проверить видимость.";
-    }
-  }
-  function setting() {
-    const toggle = el("input", {
-      type: "checkbox",
-      role: "switch",
-      className: "presence-toggle",
-      disabled: true,
-    });
-    const error = text("small", "", "error");
-    toggle.onchange = async () => {
-      ++revision;
-      toggle.disabled = true;
-      error.textContent = "";
-      try {
-        const data = await request("presence", { enabled: toggle.checked });
-        enabled = data.enabled;
-        if (!enabled && view) render(view.node, null);
-        if (enabled) refresh();
-      } catch {
-        error.textContent =
-          "Не удалось подтвердить изменение. Проверьте настройку повторно.";
-      } finally {
-        toggle.checked = enabled;
-        toggle.disabled = false;
-      }
-    };
-    load(toggle, error);
-    return div(
-      "people-menu",
-      el(
-        "label",
-        { className: "people-switch" },
-        "Показывать статус «В сети»",
-        toggle,
-      ),
-      text(
-        "small",
-        "На 24 часа для этого сеанса или до перезапуска сервера. Статус подключения и время выхода увидят взаимные контакты, которые тоже включили показ.",
-      ),
-      error,
-    );
-  }
   const timer = setInterval(refresh, 20000);
   document.addEventListener("visibilitychange", refresh);
-  load();
+
   return {
     label,
     invalidate() {
@@ -123,7 +59,7 @@ export function createPresence({ request }) {
       if (view) render(view.node, null);
       refresh();
     },
-    setting,
+
     stop() {
       stopped = true;
       clearInterval(timer);
@@ -132,7 +68,6 @@ export function createPresence({ request }) {
   };
 }
 
-// Both controls are independent of the session's optional online grant.
 export function privacyControls(request, chat) {
   const path = chat ? "dialogs/" + chat + "/privacy" : "privacy";
   const status = text("small", "", "privacy-state");
@@ -182,7 +117,7 @@ export function privacyControls(request, chat) {
       "small",
       chat
         ? "Скрытые сведения недоступны вам обоим. Общее ограничение действует и здесь."
-        : "Скрытие взаимное. Для отдельных людей открой настройки чата. После включения показа собеседник снова увидит, до какого сообщения ты дочитал.",
+        : "По умолчанию видны отметки прочтения, а взаимным контактам — статус в сети. Если скрыть что-то у себя, эти же сведения станут недоступны и у других. Для исключений открой настройки отдельного чата.",
     ),
     status,
   );
