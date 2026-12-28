@@ -2409,6 +2409,7 @@ function messenger(user, me) {
   }
   function openRoom(id) {
     if (dialog.open) dialog.close();
+    if (dialog.querySelector(".rooms")) dialog.replaceChildren();
     const fromFeed = feed.showing();
     if (fromFeed) {
       feed.close();
