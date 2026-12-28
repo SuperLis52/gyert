@@ -366,6 +366,21 @@ function openChoice(select) {
     item.setAttribute("aria-pressed", String(option.selected));
     popup.append(item);
   }
+  popup.onkeydown = (e) => {
+    const choices = [...popup.querySelectorAll("button:enabled")];
+    if (!choices.length) return;
+    const index = choices.indexOf(document.activeElement);
+    const next = {
+      ArrowDown: (index + 1) % choices.length,
+      ArrowUp: (index + choices.length - 1) % choices.length,
+      Home: 0,
+      End: choices.length - 1,
+    }[e.key];
+    if (Number.isInteger(next)) {
+      e.preventDefault();
+      choices[next].focus();
+    }
+  };
   popup.onclick = (e) => {
     if (e.target === popup) popup.close();
   };

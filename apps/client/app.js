@@ -595,7 +595,10 @@ function messenger(user, me) {
       theme(),
       icon(
         "community",
-        () => rooms({ dialog, user, request }),
+        () => {
+          rooms({ dialog, user, request });
+          dialog.addEventListener("close", reloadJoined, { once: true });
+        },
         "community",
         "Группы и каналы",
       ),
@@ -2806,7 +2809,7 @@ function messenger(user, me) {
           problem.textContent = errorText(e);
         }
       },
-      chats: allRows,
+      chats: () => chats,
       jumpTo,
       older,
       active: () => active === current,

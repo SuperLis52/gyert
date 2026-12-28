@@ -927,6 +927,14 @@ async function run() {
       await expect(left.locator(".bot-log")).toContainText("Подсказка");
       await left.keyboard.press("Escape");
     }
+    await expect(left.locator(".room-contact").first()).toBeVisible({
+      timeout,
+    });
+    await left.locator(".room-contact").first().click();
+    await expect(
+      left.getByRole("button", { name: "Администраторы", exact: true }),
+    ).toBeVisible({ timeout });
+    await left.keyboard.press("Escape");
     await expect(left.locator(".gifts-launch")).toHaveCount(0);
     await left.locator(".org-saved").click();
     await expect(left.locator(".org-note")).toBeVisible({ timeout });
@@ -934,6 +942,15 @@ async function run() {
       "Тест синхронизации",
       { timeout },
     );
+    stage = "saved-file";
+    await left.locator(".saved-options input[type=file]").setInputFiles({
+      name: "memo.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("memo"),
+    });
+    await left.locator(".saved-media .file-card").click({ timeout });
+    await expect(left.locator(".save-file")).toBeVisible({ timeout });
+    await left.keyboard.press("Escape");
     await left.locator(".org-note").fill("Сохранено в Gyert");
     await left.locator(".org-note-add").click();
     await expect(left.locator(".saved-bubble p").last()).toHaveText(

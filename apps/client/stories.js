@@ -343,6 +343,40 @@ export function createStories({ root, user, people, request }) {
       footer = div("story-controls"),
       status = text("small", "Загрузка…");
     stage.dataset.story = item.id;
+    stage.tabIndex = 0;
+    stage.setAttribute(
+      "aria-label",
+      "История " + (index + 1) + " из " + list.length,
+    );
+    const step = (delta) => {
+      if (current(id) && list[index + delta]) watch(list, index + delta);
+    };
+    stage.onkeydown = (e) => {
+      if (e.target !== stage) return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        step(e.key === "ArrowLeft" ? -1 : 1);
+        sheet.querySelector(".story-moment")?.focus({ preventScroll: true });
+      }
+    };
+    let start;
+    stage.ontouchstart = (e) => {
+      start =
+        e.touches.length === 1 && !e.target.closest("video")
+          ? e.touches[0]
+          : null;
+    };
+    stage.ontouchcancel = () => {
+      start = null;
+    };
+    stage.ontouchend = (e) => {
+      if (!start) return;
+      const dx = e.changedTouches[0].clientX - start.clientX,
+        dy = e.changedTouches[0].clientY - start.clientY;
+      start = null;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 2)
+        step(dx < 0 ? 1 : -1);
+    };
     const steps = div(
       "story-steps",
       ...list.map((row, i) =>

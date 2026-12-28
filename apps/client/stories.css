@@ -245,3 +245,11 @@ dialog.story-sheet[open] {
   background: #237de1;
   box-shadow: inset 0 0 0 1px #fff9;
 }
+.story-moment {
+  touch-action: pan-y pinch-zoom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .story-moment {
+    animation: room-arrive 0.18s ease-out;
+  }
+}
