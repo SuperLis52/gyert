@@ -137,3 +137,87 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.bot-panel,
+.bot-line,
+.bot-log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.bot-line,
+.bot-card {
+  background: var(--group);
+  padding: 12px;
+  border-radius: 20px;
+}
+.bot-card {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+}
+.bot-card .summary {
+  display: grid;
+  min-width: 0;
+}
+.bot-card small,
+.bot-card strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bot-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #16b8eb, #5155cd);
+  color: white;
+  font-size: 22px;
+}
+.bot-log {
+  background: var(--soft);
+  border-radius: 22px;
+  padding: 12px;
+  height: 36dvh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.bot-log p {
+  align-self: flex-start;
+  border-radius: 18px 18px 18px 4px;
+  background: var(--group);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 88%;
+  padding: 10px 14px;
+  margin: 0;
+}
+.bot-log .bot-query {
+  align-self: flex-end;
+  background: #1662cd;
+  color: white;
+  border-radius: 18px 18px 4px;
+}
+.bot-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bot-keys button {
+  background: var(--tint);
+  border-radius: 20px;
+  color: var(--accent);
+  padding: 8px 14px;
+}
+.bot-panel .room-controls input {
+  min-width: 0;
+  flex: 4;
+}
+.rooms:has(.bot-panel) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

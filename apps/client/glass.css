@@ -1964,3 +1964,59 @@ dialog.photo-viewer[open] {
   height: 200%;
   cursor: zoom-out;
 }
+.shell aside .folder-tabs button[data-count]:before {
+  content: attr(data-count);
+  float: right;
+  margin-inline-start: 6px;
+  min-width: 19px;
+  padding: 0 5px;
+  line-height: 19px;
+  font-size: 12px;
+  background: var(--sub);
+  border-radius: 12px;
+  color: var(--surface);
+}
+.shell aside .folder-tabs button[aria-pressed="true"]:before {
+  background: var(--accent);
+  color: white;
+}
+.shell aside .list {
+  touch-action: pan-y pinch-zoom;
+}
+.shell aside .list .row .summary strong {
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+.shell aside .list .row .snippet {
+  line-height: 1.28;
+}
+.shell aside .list .row .meta b {
+  border-radius: 18px;
+  padding: 2px 6px;
+  min-width: 21px;
+}
+@media (max-width: 720px) {
+  .shell aside .dock {
+    margin: 0 10px max(9px, env(safe-area-inset-bottom));
+    border-radius: 36px;
+    background: color-mix(in srgb, var(--surface) 85%, transparent);
+    backdrop-filter: blur(28px) saturate(160%);
+  }
+  .shell aside .row .avatar {
+    width: 55px;
+    height: 55px;
+  }
+  .shell aside .list .row {
+    gap: 11px;
+    padding: 8px 9px;
+  }
+}
+.profile-summary:has(img.avatar) {
+  border-radius: 26px;
+  background: radial-gradient(
+    ellipse at 50% 4%,
+    color-mix(in srgb, var(--accent) 26%, transparent),
+    transparent 80%
+  );
+  padding: 20px 10px 12px;
+}

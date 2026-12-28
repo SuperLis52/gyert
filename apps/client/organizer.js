@@ -178,12 +178,12 @@ export function organizer({ me, dialog, chats, changed, open }) {
         ]
       : visible;
   }
-  function group(rows) {
+  function group(rows, selected = filterId) {
     const archive = new Set(data.archive);
-    if (filterId === "unread")
+    if (selected === "unread")
       return rows.filter((r) => r.unread && !archive.has(r.id));
-    if (filterId === "archive") return rows.filter((r) => archive.has(r.id));
-    const folder = data.folders.find((f) => f.id === filterId);
+    if (selected === "archive") return rows.filter((r) => archive.has(r.id));
+    const folder = data.folders.find((f) => f.id === selected);
     if (folder) {
       const members = new Set(folder.items);
       return rows.filter((r) => members.has(r.id) && !archive.has(r.id));
@@ -216,6 +216,7 @@ export function organizer({ me, dialog, chats, changed, open }) {
               ? "org-unread"
               : "",
         );
+        btn.dataset.folder = value;
         btn.setAttribute("aria-pressed", String(value === filterId));
         return btn;
       }),
@@ -525,6 +526,15 @@ export function organizer({ me, dialog, chats, changed, open }) {
     bar,
     reset: () => choose(""),
     filter,
+    updateCounts(rows) {
+      for (const tab of bar.querySelectorAll(".folder-tabs button")) {
+        const count = group(rows, tab.dataset.folder).filter(
+          (row) => row.unread,
+        ).length;
+        if (count) tab.dataset.count = count > 99 ? "99+" : String(count);
+        else delete tab.dataset.count;
+      }
+    },
     bind(line, row) {
       if (data.pins?.includes(row.id)) {
         const glyph = symbol("pin");

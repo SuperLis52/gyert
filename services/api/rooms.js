@@ -73,6 +73,20 @@ export function rooms(app, { pool, limit }, secured) {
       return rows[0];
     });
   });
+  app.get(path + "/:id/bots", secured, async (r) => {
+    limit("bot-view:" + r.user.id, 40);
+    const info = await room(pool, r);
+    check(info.joined, 403);
+    return {
+      ...info,
+      bots: (
+        await pool.query(
+          "SELECT id,name,greeting,commands,revision FROM room_bots WHERE room_id=$1 ORDER BY name",
+          [info.id],
+        )
+      ).rows,
+    };
+  });
   app.get(path + "/:id", secured, async (r) => {
     limit("room-view:" + r.user.id, 90);
     const info = await room(pool, r);
@@ -95,6 +109,13 @@ export function rooms(app, { pool, limit }, secured) {
     );
     return {
       ...info,
+      hasBots:
+        info.joined &&
+        (
+          await pool.query("SELECT FROM room_bots WHERE room_id=$1 LIMIT 1", [
+            info.id,
+          ])
+        ).rowCount > 0,
       pin: (
         await pool.query(
           `SELECT p.id,p.body FROM room_pins x JOIN room_posts p ON p.id=x.post
@@ -115,6 +136,64 @@ export function rooms(app, { pool, limit }, secured) {
     return transaction(pool, async (db) => {
       const info = await room(db, r, true);
       const args = [info.id, user];
+      if (action === "bot" || action === "delete-bot") {
+        check(info.mine, 403);
+        const version = r.body.revision;
+        if (id !== undefined)
+          check(Number.isSafeInteger(version) && version > 0, 400);
+        if (action === "delete-bot") {
+          const result = await db.query(
+            "DELETE FROM room_bots WHERE room_id=$1 AND id=$2 AND revision=$3",
+            [info.id, uuid(id), version],
+          );
+          check(result.rowCount, 409);
+          return { ok: true };
+        }
+        const name = clean(r.body.name, 32, 2);
+        const greeting = clean(r.body.greeting, 400);
+        const commands = r.body.commands;
+        check(
+          Array.isArray(commands) &&
+            commands.length > 0 &&
+            commands.length <= 12,
+        );
+        const used = new Set();
+        const values = commands.map((item) => {
+          const command = clean(item?.command, 24, 2).toLowerCase();
+          check(
+            /^\/[a-zа-яё][a-zа-яё0-9_]*$/u.test(command) && !used.has(command),
+          );
+          used.add(command);
+          return { command, answer: clean(item.answer, 800) };
+        });
+        const params = [info.id, name, greeting, JSON.stringify(values)];
+        const bots = (
+          await db.query("SELECT id,name FROM room_bots WHERE room_id=$1", [
+            info.id,
+          ])
+        ).rows;
+        check(
+          !bots.some(
+            (x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase(),
+          ),
+          409,
+        );
+        if (id === undefined) {
+          check(bots.length < 5, 409);
+          return (
+            await db.query(
+              "INSERT INTO room_bots(room_id,name,greeting,commands) VALUES($1,$2,$3,$4) RETURNING id",
+              params,
+            )
+          ).rows[0];
+        }
+        const result = await db.query(
+          "UPDATE room_bots SET name=$2,greeting=$3,commands=$4,revision=revision+1 WHERE room_id=$1 AND id=$5 AND revision=$6",
+          [...params, uuid(id), version],
+        );
+        check(result.rowCount, 409);
+        return { id };
+      }
       if (action === "join")
         await db.query(
           "INSERT INTO room_members VALUES ($1,$2) ON CONFLICT DO NOTHING",

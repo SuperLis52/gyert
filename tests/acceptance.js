@@ -897,6 +897,16 @@ async function run() {
       await expect(left.locator(".room-post p")).toHaveText("Привет", {
         timeout,
       });
+      await left.getByRole("button", { name: "Боты", exact: true }).click();
+      await left.getByText("Создать бота", { exact: true }).click();
+      await left.getByLabel("Имя бота", { exact: true }).fill("Тест");
+      await left.getByLabel("Приветствие", { exact: true }).fill("Привет");
+      await left.getByLabel("Команда", { exact: true }).fill("/help");
+      await left.getByLabel("Ответ бота", { exact: true }).fill("Подсказка");
+      await left.getByText("Сохранить бота", { exact: true }).click();
+      await left.locator(".bot-card").click();
+      await left.locator(".bot-keys button").click();
+      await expect(left.locator(".bot-log")).toContainText("Подсказка");
       await left.keyboard.press("Escape");
     }
     await expect(left.locator(".gifts-launch")).toHaveCount(0);

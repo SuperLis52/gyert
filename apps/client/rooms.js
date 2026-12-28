@@ -30,6 +30,7 @@ export function rooms({ dialog, request, channel }) {
       {
         400: "Проверьте длину и символы.",
         403: "Нет права на это действие.",
+        409: "Имя занято, достигнут лимит или данные изменились. Открой список заново.",
         404: "Больше недоступно.",
         429: "Достигнут лимит. Попробуйте позднее.",
       }[e.status] || "Не удалось обновить. Проверьте соединение и повторите.";
@@ -153,6 +154,179 @@ export function rooms({ dialog, request, channel }) {
     );
     input.focus();
   }
+  const drafts = new Map();
+  async function bots(id) {
+    const path = "rooms/" + id;
+    const container = div("bot-panel");
+    show("Боты", () => view(id), container);
+    async function reload() {
+      const data = await request(path + "/bots");
+      if (!current(container)) return;
+      container.replaceChildren(
+        text(
+          "small",
+          "Боты владельца · " + data.title + " · @" + data.username,
+        ),
+      );
+      for (const bot of data.bots) {
+        const open = button("", () => chat(bot), "bot-card");
+        open.append(
+          text("span", bot.name.slice(0, 1).toUpperCase(), "bot-avatar"),
+          div("summary", text("strong", bot.name), text("small", bot.greeting)),
+        );
+        container.append(open);
+      }
+      if (!data.bots.length) container.append(text("p", "Ботов пока нет"));
+      if (data.mine && data.bots.length < 5)
+        container.append(button("Создать бота", () => edit(), "secondary"));
+      function chat(bot) {
+        const log = div("bot-log", text("p", bot.greeting));
+        log.setAttribute("aria-live", "polite");
+        const menu = div("bot-keys");
+        const field = el("input", {
+          placeholder: "/команда",
+          ariaLabel: "Команда бота",
+          maxLength: 24,
+        });
+        function run(value) {
+          const cmd = value.trim().toLowerCase();
+          if (!cmd) return;
+          const item = bot.commands.find((x) => x.command === cmd);
+          log.append(
+            text("p", cmd, "bot-query"),
+            text("p", item?.answer || "Выбери команду ниже"),
+          );
+          field.value = "";
+          log.scrollTop = log.scrollHeight;
+        }
+        field.onkeydown = (e) => {
+          if (e.key === "Enter" && !e.isComposing) run(field.value);
+        };
+        for (const item of bot.commands)
+          menu.append(button(item.command, () => run(item.command)));
+        container.replaceChildren(
+          button("‹ Все боты", () => bots(id).catch(fail), "secondary"),
+          text("strong", bot.name + " · бот"),
+          text(
+            "small",
+            "Команды обрабатываются на устройстве. История исчезнет при выходе.",
+          ),
+          log,
+          menu,
+          div(
+            "room-controls",
+            field,
+            icon(
+              "send",
+              () => run(field.value),
+              "primary",
+              "Отправить команду",
+            ),
+          ),
+        );
+        if (data.mine)
+          container.append(
+            button("Настроить бота", () => edit(bot), "secondary"),
+          );
+      }
+      function edit(bot) {
+        const name = el("input", {
+          placeholder: "Имя бота",
+          ariaLabel: "Имя бота",
+          maxLength: 32,
+          value: bot?.name || "",
+        });
+        const greeting = el("textarea", {
+          placeholder: "Приветствие",
+          ariaLabel: "Приветствие",
+          maxLength: 400,
+          value: bot?.greeting || "",
+        });
+        const entries = div("bot-panel");
+        function add(item) {
+          if (entries.children.length >= 12) return;
+          const row = div(
+            "bot-line",
+            el("input", {
+              placeholder: "/rules",
+              ariaLabel: "Команда",
+              value: item?.command || "",
+              maxLength: 24,
+            }),
+            el("textarea", {
+              placeholder: "Ответ бота",
+              ariaLabel: "Ответ бота",
+              value: item?.answer || "",
+              maxLength: 800,
+            }),
+          );
+          row.append(button("Убрать", () => row.remove(), "secondary"));
+          entries.append(row);
+        }
+        for (const item of bot?.commands || [null]) add(item);
+        const save = action(
+          "Сохранить бота",
+          async () => {
+            const commands = Array.from(entries.children, (row) => ({
+              command: row.querySelector("input").value,
+              answer: row.querySelector("textarea").value,
+            }));
+            if (
+              !commands.length ||
+              name.value.trim().length < 2 ||
+              !greeting.value.trim() ||
+              commands.some(
+                (x) =>
+                  !/^\/[a-zа-яё][a-zа-яё0-9_]*$/iu.test(x.command.trim()) ||
+                  !x.answer.trim(),
+              ) ||
+              new Set(commands.map((x) => x.command.trim().toLowerCase()))
+                .size !== commands.length
+            ) {
+              error.textContent =
+                "Укажи имя от двух букв, приветствие и разные команды с ответами.";
+              return;
+            }
+            await request(path, {
+              action: "bot",
+              id: bot?.id,
+              revision: bot?.revision,
+              name: name.value,
+              greeting: greeting.value,
+              commands,
+            });
+            if (current(container)) await reload();
+          },
+          "primary",
+        );
+        container.replaceChildren(
+          button("‹ Отмена", () => bots(id).catch(fail), "secondary"),
+          name,
+          greeting,
+          text(
+            "small",
+            "От 1 до 12 команд вида /правила. Участники увидят все ответы.",
+          ),
+          entries,
+          button("+ Команда", () => add(), "secondary"),
+          save,
+        );
+        if (bot)
+          container.append(
+            action("Удалить бота", async () => {
+              if (!confirm("Удалить бота и все его команды?")) return;
+              await request(path, {
+                action: "delete-bot",
+                id: bot.id,
+                revision: bot.revision,
+              });
+              if (current(container)) await reload();
+            }),
+          );
+      }
+    }
+    await reload();
+  }
   function view(id) {
     const path = "rooms/" + id;
     const feed = div("room-feed");
@@ -180,6 +354,8 @@ export function rooms({ dialog, request, channel }) {
       rows: 2,
       maxLength: 2000,
     });
+    input.value = drafts.get(id) || "";
+    drafts.delete(id);
     let nonce = crypto.randomUUID();
     input.oninput = () => {
       nonce = crypto.randomUUID();
@@ -355,6 +531,13 @@ export function rooms({ dialog, request, channel }) {
         scroll || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
       const offset = feed.scrollTop;
       controls.replaceChildren();
+      if (data.mine || data.hasBots)
+        controls.append(
+          action("Боты", async () => {
+            drafts.set(id, input.value);
+            await bots(id).catch(fail);
+          }),
+        );
       if (!data.mine)
         controls.append(
           action(

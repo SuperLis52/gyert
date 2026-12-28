@@ -21,6 +21,36 @@ export async function testRooms({ t, api, pool, a, b, c }) {
       } = await api(path, b.cookie, publish);
       assert.equal((await api(path, b.cookie, publish)).data.id, id);
       await api(path, b.cookie, { ...publish, body: "different" }, 409);
+      const bot = {
+        action: "bot",
+        name: "Помощник",
+        greeting: "Привет!",
+        commands: [{ command: "/HELP", answer: "Правила" }],
+      };
+      await api(path, b.cookie, bot, 403);
+      await api(
+        path,
+        a.cookie,
+        { ...bot, commands: [...bot.commands, ...bot.commands] },
+        400,
+      );
+      const created = (await api(path, a.cookie, bot)).data;
+      await api(path + "/bots", c.cookie, undefined, 403);
+      const listBots = async () =>
+        (await api(path + "/bots", b.cookie)).data.bots;
+      assert.equal((await listBots())[0].commands[0].command, "/help");
+      const update = {
+        ...bot,
+        id: created.id,
+        revision: 1,
+        greeting: "Добрый день",
+      };
+      await api(path, a.cookie, update);
+      await api(path, a.cookie, update, 409);
+      const removeBot = { action: "delete-bot", id: created.id, revision: 2 };
+      await api(path, b.cookie, removeBot, 403);
+      await api(path, a.cookie, removeBot);
+      assert.deepEqual(await listBots(), []);
       const view = async (viewer) => (await api(path, viewer.cookie)).data;
       const data = await view(c);
       assert.equal(data.posts.length, 1);

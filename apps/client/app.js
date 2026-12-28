@@ -646,6 +646,50 @@ function messenger(user, me) {
     open,
   });
   side.insertBefore(org.bar, list);
+  let swipeStart;
+  list.addEventListener(
+    "touchstart",
+    (event) => {
+      const point = event.touches[0];
+      swipeStart =
+        event.touches.length === 1 &&
+        point.clientX > 24 &&
+        point.clientX < window.innerWidth - 24
+          ? point
+          : null;
+    },
+    { passive: true },
+  );
+  list.ontouchcancel = () => {
+    swipeStart = null;
+  };
+  list.addEventListener(
+    "touchend",
+    (event) => {
+      const start = swipeStart;
+      swipeStart = null;
+      if (
+        !start ||
+        event.touches.length ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      const dx = event.changedTouches[0].clientX - start.clientX;
+      const dy = event.changedTouches[0].clientY - start.clientY;
+      if (Math.abs(dx) < 64 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+      const tabs = [...org.bar.querySelectorAll(".folder-tabs button")];
+      const index = tabs.findIndex(
+        (tab) => tab.getAttribute("aria-pressed") === "true",
+      );
+      const next = tabs[index - Math.sign(dx)];
+      if (next) {
+        if (event.cancelable) event.preventDefault();
+        next.click();
+        list.scrollTop = 0;
+      }
+    },
+    { passive: false },
+  );
   const calls = createCalls({
     me,
     request,
@@ -1448,6 +1492,7 @@ function messenger(user, me) {
   function drawList() {
     const pos = list.scrollTop;
     const term = clean(search).toLocaleLowerCase(t.locale);
+    org.updateCounts(chats);
     const results = org.filter(chats).filter((row) => {
       if (!term) return true;
       const p = people.find(row.peer_id, row.username);
