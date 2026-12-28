@@ -398,7 +398,7 @@ async function run() {
   await observe(again);
   await again.goto(origin);
   await expect(again.locator(".row b")).toHaveText("3", { timeout });
-  await expect(again.locator(".snippet")).toContainText("offline-2", {
+  await expect(again.locator(".row .snippet")).toContainText("offline-2", {
     timeout,
   });
   await again.locator(".org-unread").click();

@@ -2072,7 +2072,7 @@ function messenger(user, me) {
       div(
         "summary",
         channelTitle({ title: "@GyertIDBot", verified: true, bot: true }),
-        text("span", "Узнать ID по юзернейму", "snippet"),
+        text("span", "Узнать ID по юзернейму", "ai-caption"),
       ),
     );
     const favorites = button("", () => openSaved(), "saved-contact");
