@@ -384,12 +384,8 @@ export function fileCard(msg, me, peer, request, dialog, saved = false) {
       text("small", sizeLabel(file.size) + " · " + t.openFile),
     ),
   );
-  if (
-    !saved &&
-    file.shape === "circle" &&
-    /^Кружок\.(mp4|webm|mov)$/i.test(file.name)
-  )
-    return clip(msg, me, peer, request, open);
+  if (file.shape === "circle" && /^Кружок\.(mp4|webm|mov)$/i.test(file.name))
+    return clip(msg, me, peer, request, open, saved);
   return open;
 }
 
@@ -405,7 +401,7 @@ globalThis.customElements?.define(
     }
   },
 );
-function clip(msg, me, peer, request, open) {
+function clip(msg, me, peer, request, open, saved) {
   const host = el("gyert-clip");
   const video = el("video", {
     muted: true,
@@ -484,7 +480,12 @@ function clip(msg, me, peer, request, open) {
   video.onended = reset;
   function fallback() {
     reset();
-    host.replaceWith(open);
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    video.removeAttribute("src");
+    play.onclick = () => open.click();
+    play.setAttribute("aria-label", "Открыть видеосообщение");
+    label.textContent = "Открыть видео";
   }
   video.onerror = () => {
     if (url) fallback();
@@ -497,7 +498,9 @@ function clip(msg, me, peer, request, open) {
     label.textContent = "…";
     try {
       const { body } = await request(
-        "dialogs/" + peer.chat + "/attachments/" + msg.attachment.id,
+        saved
+          ? "saved/" + msg.attachment.id + "/file"
+          : "dialogs/" + peer.chat + "/attachments/" + msg.attachment.id,
       );
       if (!host.isConnected) return;
       const bytes = await decryptFile(me, peer, msg, body);
@@ -507,9 +510,13 @@ function clip(msg, me, peer, request, open) {
         return fallback();
       url = URL.createObjectURL(new Blob([bytes], { type }));
       video.src = url;
+      play.setAttribute("aria-label", "Воспроизвести кружок");
       label.textContent = "▶";
     } catch {
-      if (host.isConnected) fallback();
+      if (host.isConnected) {
+        label.textContent = "Повторить";
+        play.setAttribute("aria-label", "Загрузить кружок ещё раз");
+      }
     } finally {
       busy = null;
     }

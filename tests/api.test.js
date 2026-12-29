@@ -307,6 +307,43 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
       );
     },
   );
+  await t.test(
+    "operator suspension expires sessions, blocks login and permits recovery after release",
+    async () => {
+      const target = await register("limited45", (await invite()).code);
+      const limited = await createApp(pool, {
+        ...env,
+        GYERT_SUSPENDED_IDS: target.data.id,
+      });
+      try {
+        const result = await limited.inject({
+          url: "/api/v1/me",
+          headers: { ...base, cookie: target.cookie },
+        });
+        assert.equal(result.statusCode, 401);
+        const login = await limited.inject({
+          url: "/api/v1/auth/login",
+          method: "POST",
+          payload: { username: "limited45", password },
+          headers: base,
+        });
+        assert.equal(login.statusCode, 401);
+        assert.equal(
+          (
+            await limited.inject({
+              url: "/api/v1/me",
+              headers: { ...base, cookie: a.cookie },
+            })
+          ).statusCode,
+          200,
+        );
+      } finally {
+        await limited.close();
+      }
+      await api("me", target.cookie, null, 401);
+      await api("auth/login", "", { username: "limited45", password });
+    },
+  );
   await t.test("02 concurrent redemption has exactly one winner", async () => {
     const { code } = await invite();
     const attempts = await Promise.all(

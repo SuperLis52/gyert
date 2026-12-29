@@ -16,11 +16,26 @@ import argon from "argon2";
 import { auth } from "./auth.js";
 import { dialogs } from "./dialogs.js";
 import { channel } from "./events.js";
-import { check, config, limits, random, passwordOptions } from "./security.js";
+import {
+  check,
+  config,
+  limits,
+  random,
+  uuid,
+  passwordOptions,
+} from "./security.js";
 import { ready } from "./db.js";
 
 export async function createApp(pool, env, deliver) {
   const settings = config(env);
+  // Private operator configuration. Never use a mutable public handle as a ban key.
+  const suspended = new Set(
+    (env.GYERT_SUSPENDED_IDS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map(uuid),
+  );
   const app = Fastify({
     logger: false,
     trustProxy: 1,
@@ -31,8 +46,15 @@ export async function createApp(pool, env, deliver) {
   await app.register(websocket, {
     options: { maxPayload: 16384, perMessageDeflate: false },
   });
+  if (suspended.size)
+    app.addHook("onReady", async () => {
+      await pool.query("DELETE FROM sessions WHERE user_id = ANY($1::uuid[])", [
+        [...suspended],
+      ]);
+    });
   const events = channel(pool);
   const deps = {
+    suspended,
     pool,
     settings,
     events,

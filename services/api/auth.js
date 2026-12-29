@@ -21,7 +21,7 @@ const cookieOpts = {
 const lifetime = 7 * 86400;
 export function auth(
   app,
-  { pool, settings, limit, passwordWork, events, dummy },
+  { pool, settings, limit, passwordWork, events, dummy, suspended },
   confirmEmail,
 ) {
   const { digest, authorize } = settings;
@@ -32,7 +32,7 @@ export function auth(
    FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.digest=$1 AND s.expires_at>now()`,
       [sessionKey(r)],
     );
-    check(rows[0], 401);
+    check(rows[0] && !suspended.has(rows[0].id), 401);
     r.user = rows[0];
     if (r.headers["x-gyert-user"])
       check(r.headers["x-gyert-user"] === r.user.id, 401);
@@ -83,6 +83,7 @@ export function auth(
     const token = random();
     const { user, old } = await transaction(pool, async (c) => {
       const user = await work(c);
+      check(!suspended.has(user.id), 401);
       const { rows } = await c.query(
         "DELETE FROM sessions WHERE digest=$1 RETURNING id",
         [sessionKey(r)],
