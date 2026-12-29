@@ -95,9 +95,16 @@ test("13 allowlisted web assets contain no secret references or insecure transpo
       /localhost|127\.0\.0\.1|http:\/\/|\bws:\/\/|DATABASE_URL|SESSION_SECRET|OWNER_SECRET|\.innerHTML/,
     );
   }
+  const publicPage = await app.inject({ url: "/", headers: { host } });
+  const adminPath = await app.inject({ url: "/admin", headers: { host } });
+  assert.ok(
+    adminPath.statusCode === 404 ||
+      (adminPath.statusCode === 200 && adminPath.body === publicPage.body),
+  );
   for (const url of [
     "/AGENTS.md",
     "/.env",
+    "/.git/config",
     "/system/MASTER.md",
     "/services/api/app.js",
     "/api/v1/missing",

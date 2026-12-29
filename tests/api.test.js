@@ -362,6 +362,40 @@ test("closed alpha contract", { timeout: 150000 }, async (t) => {
     chat = "dialogs/" + x.data.id;
     path = chat + "/messages";
   });
+  if (process.env.GYERT_LOCAL_LOAD === "1" && !process.env.CI_DATABASE_URL)
+    await t.test("100 parallel authenticated dialog reads", async () => {
+      const { capacityReport } = await import("../services/api/attachments.js");
+      const stats = await capacityReport(pool);
+      assert.ok(stats.total >= 3);
+      assert.equal(stats.nearLimit, false);
+      const isolated = await createApp(pool, env);
+      try {
+        const start = performance.now();
+        const times = await Promise.all(
+          Array.from({ length: 100 }, async (_, i) => {
+            const session = [a, b, c][i % 3];
+            const res = await isolated.inject({
+              method: "GET",
+              url: "/api/v1/dialogs",
+              headers: { ...base, cookie: session.cookie },
+            });
+            assert.equal(res.statusCode, 200);
+            return performance.now() - start;
+          }),
+        );
+        times.sort((a, b) => a - b);
+        console.log(
+          "LOAD",
+          times.length,
+          "p95 ms",
+          Math.round(times[94]),
+          "max ms",
+          Math.round(times[99]),
+        );
+      } finally {
+        await isolated.close();
+      }
+    });
   const setup = (who) =>
     identity(
       who.data.id,

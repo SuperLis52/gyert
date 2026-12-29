@@ -1073,9 +1073,7 @@ aside .dock {
   line-height: 1.35;
   field-sizing: content;
 }
-.shell
-  .composer:has(textarea:not(:placeholder-shown))
-  :is(.voice, .video-note) {
+.shell .composer:has(textarea:not(:placeholder-shown)) .voice {
   display: none;
 }
 .shell .composer textarea:focus-visible {
