@@ -1712,6 +1712,7 @@ function messenger(user, me) {
           group.scrollIntoView({ block: "start" });
         }
       }),
+      div("fi-preview", text("strong", "Gyert Fi"), text("span", "Скоро")),
     );
     const styles = [
       "default",

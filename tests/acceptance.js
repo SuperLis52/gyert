@@ -570,6 +570,8 @@ async function run() {
   await left.locator(".panel .icon").click();
   await left.locator(".selfname").click();
   if (ci) {
+    await expect(left.locator(".fi-preview strong")).toHaveText("Gyert Fi");
+    await expect(left.locator(".fi-preview span")).toHaveText("Скоро");
     stage = "profile-qr";
     await left.locator(".qr-open").click();
     await expect(left.locator(".qr-card canvas")).toBeVisible({ timeout });
