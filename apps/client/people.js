@@ -912,7 +912,7 @@ export function createPeople({
     return node;
   }
   function person(peer, verifyCallback) {
-    const p = find(peer.id, peer.username);
+    const p = book.get(peer.id) ?? peer;
     const again = () => person(peer, verifyCallback);
     const toggle = action(
       p.contact ? t.eraseContact : t.addContact,

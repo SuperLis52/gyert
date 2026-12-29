@@ -2191,19 +2191,32 @@ function messenger(user, me) {
     scrollTimer = setTimeout(loadPreviews, 220);
     list.scrollTop = 0;
   };
-  searchBox.onsubmit = async (e) => {
+  searchBox.onsubmit = (e) => {
     e.preventDefault();
+    lookupProfile(false);
+  };
+  async function lookupProfile(fromLink) {
     const id = ++searchId;
     found.replaceChildren();
     try {
-      const value = clean(search).replace(
-          /^https:\/\/gyert\.(?:onrender\.com|ru)\/(?:u\/)?(?!(?:id\/))/i,
-          "",
-        ),
+      const value = clean(search)
+          .replace(
+            /^(?:https:\/\/)?([a-z][a-z0-9]{0,31})\.gyert\.ru\/?(?:\?[^#]*)?$/i,
+            "$1",
+          )
+          .replace(
+            /^https:\/\/gyert\.(?:onrender\.com|ru)\/(?:u\/)?(?!(?:id\/))/i,
+            "",
+          ),
         match =
           /^(?:https:\/\/gyert\.(?:onrender\.com|ru)\/)?id\/([1-9][0-9]{0,17})$/i.exec(
             value,
           );
+      if (fromLink && user.username.toLowerCase() === value.toLowerCase()) {
+        search.value = "";
+        profile();
+        return;
+      }
       const peer = await request(
         "users/lookup",
         match ? { number: match[1] } : { username: value },
@@ -2228,21 +2241,27 @@ function messenger(user, me) {
       );
       const remote = await request("profiles/" + peer.id);
       const entry = people.find(peer.id, peer.username);
-      const profile = {
+      const resultProfile = {
         ...remote,
         alias: entry.alias,
         ownPhoto: entry.ownPhoto,
       };
       if (id !== searchId || closed) return;
+      if (fromLink && !dialog.open && !active) {
+        search.value = "";
+        drawList();
+        people.person(resultProfile);
+        return;
+      }
       found.append(
         div(
           "match",
-          people.face(profile),
+          people.face(resultProfile),
           div(
             "summary",
-            text("strong", people.name(profile)),
-            profile.alias || profile.nickname
-              ? text("small", "@" + profile.username)
+            text("strong", people.name(resultProfile)),
+            resultProfile.alias || resultProfile.nickname
+              ? text("small", "@" + resultProfile.username)
               : null,
           ),
           start,
@@ -2254,7 +2273,7 @@ function messenger(user, me) {
           text("p", e.status === 400 ? t.badName : errorText(e), "error"),
         );
     }
-  };
+  }
   async function refresh(event) {
     if (!closed && event?.type === "stories.updated") return stories.refresh();
     if (!closed && ["reconnect", "profile.updated"].includes(event?.type))
@@ -3389,7 +3408,7 @@ function messenger(user, me) {
     feed.open(clip[1]);
   } else if (location.pathname.length > 1) {
     search.value = location.pathname.replace(/^\/(u\/)?/, "");
-    searchBox.requestSubmit();
+    lookupProfile(!location.pathname.startsWith("/id/"));
     history.replaceState(null, "", "/");
   }
   refresh();

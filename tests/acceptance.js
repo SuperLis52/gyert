@@ -677,12 +677,17 @@ async function run() {
   const second = await one.newContext(options);
   const paired = await second.newPage();
   await observe(paired);
-  await paired.goto(origin);
+  await paired.goto(ci ? origin + "/" + b.username : origin);
   const fields = paired.locator(".card form input");
   await fields.nth(0).fill(a.username);
   await fields.nth(1).fill(a.password);
   await paired.locator(".card form button").click();
   if (ci) {
+    stage = "profile-link-after-login";
+    await expect(paired.locator("dialog[open] .private-photo")).toBeVisible({
+      timeout,
+    });
+    await paired.keyboard.press("Escape");
     stage = "saved-device";
     await paired.locator(".saved-contact").click();
     await paired.locator(".org-note").fill("Тест синхронизации");

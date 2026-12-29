@@ -22,6 +22,7 @@ import {
   limits,
   random,
   uuid,
+  lookupName,
   passwordOptions,
 } from "./security.js";
 import { ready } from "./db.js";
@@ -63,25 +64,45 @@ export async function createApp(pool, env, deliver) {
   };
   app.addHook("preClose", async () => events.stop());
   app.addHook("onRequest", async (r, reply) => {
-    const sub = /^([a-z][a-z0-9]{0,31})\.gyert\.ru$/.exec(r.headers.host);
+    const sub = /^([a-z][a-z0-9]{0,31})\.gyert\.ru(?::443)?$/i.exec(
+      r.headers.host,
+    );
     if (
-      settings.origin === "https://gyert.onrender.com" &&
       sub &&
-      r.url === "/" &&
-      ["GET", "HEAD"].includes(r.method) &&
-      /^(dev|nik|[a-z][a-z0-9]{4,31})$/.test(sub[1]) &&
-      ![
-        "admin",
-        "support",
-        "security",
-        "privacy",
-        "legal",
-        "terms",
-        "about",
-        "frequency",
-      ].includes(sub[1])
-    )
-      return reply.redirect("https://gyert.ru/" + sub[1]);
+      ["https://gyert.onrender.com", "https://gyert.ru"].includes(
+        settings.origin,
+      )
+    ) {
+      check(
+        ["GET", "HEAD"].includes(r.method) &&
+          r.url.split("?")[0] === "/" &&
+          !r.headers.upgrade,
+        403,
+      );
+      const handle = sub[1].toLowerCase();
+      check(
+        ![
+          "send",
+          "rsend",
+          "download",
+          "frequency",
+          "privacy",
+          "legal",
+          "terms",
+          "about",
+        ].includes(handle),
+        404,
+      );
+      try {
+        lookupName(handle);
+      } catch {
+        check(false, 404);
+      }
+      return reply
+        .header("Cache-Control", "no-store")
+        .header("Referrer-Policy", "no-referrer")
+        .redirect("https://gyert.ru/" + handle);
+    }
     const host =
       settings.origin === "https://gyert.onrender.com" &&
       r.headers.host === "gyert.ru"

@@ -997,6 +997,31 @@ test("Gyert hosts enforce independent origins", async (t) => {
     },
   );
   t.after(() => app.close());
+  for (const handle of ["nik", "alpha1", "TestUser99", "a".repeat(32)]) {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await app.inject({
+        method,
+        url: "/?from=share",
+        headers: { host: handle + ".gyert.ru" },
+      });
+      assert.equal(
+        res.headers.location,
+        "https://gyert.ru/" + handle.toLowerCase(),
+      );
+      assert.equal(res.headers["cache-control"], "no-store");
+    }
+  }
+  for (const host of [
+    "admin.gyert.ru",
+    "send.gyert.ru",
+    "alice.gyert.ru.invalid",
+    "one.two.gyert.ru",
+    "a.gyert.ru",
+  ]) {
+    const res = await app.inject({ url: "/", headers: { host } });
+    assert.ok([403, 404].includes(res.statusCode));
+    assert.equal(res.headers.location, undefined);
+  }
   const redirect = await app.inject({
     url: "/",
     headers: { host: "dev.gyert.ru" },
