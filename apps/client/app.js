@@ -2908,7 +2908,21 @@ function messenger(user, me) {
       input,
       emojiInput(input, dialog),
       voiceButton(dialog, files, problem),
-      circleButton(dialog, files),
+      circleButton(dialog, files, (file) => {
+        if (!peer || send.disabled || files.get()) return false;
+        queue.add(
+          id,
+          "",
+          replies.get(id),
+          { file, shape: "circle", thumb: null },
+          row.peer_id,
+          +ttl.value ? { ttl_seconds: +ttl.value } : {},
+        );
+        replies.delete(id);
+        showReply();
+        scrollEnd();
+        return true;
+      }),
       send,
     );
     let rows = [],

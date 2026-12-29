@@ -167,7 +167,7 @@ export function voiceButton(dialog, files, problem) {
   return mic;
 }
 
-export function circleButton(dialog, files) {
+export function circleButton(dialog, files, sendClip) {
   const camera = icon("camera", open, "attach video-note", "Записать кружок");
   async function open() {
     const preview = el("video", {
@@ -208,12 +208,20 @@ export function circleButton(dialog, files) {
       stop();
       window.removeEventListener("pagehide", cancel);
     }
-    function choose(file) {
+    function choose(file, direct = false) {
       if (cancelled || !dialog.open || !status.isConnected) return;
       dialog.addEventListener(
         "close",
         () => {
-          if (camera.isConnected) files.choose(file, "circle");
+          if (!camera.isConnected) return;
+          const type = file.type.split(";")[0].toLowerCase();
+          const ext = {
+            "video/mp4": "mp4",
+            "video/webm": "webm",
+            "video/quicktime": "mov",
+          }[type];
+          const clip = ext ? new File([file], "Кружок." + ext, { type }) : file;
+          if (!direct || !ext || !sendClip(clip)) files.choose(clip, "circle");
         },
         { once: true },
       );
@@ -230,9 +238,11 @@ export function circleButton(dialog, files) {
       fallback.hidden = false;
       status.textContent = message;
     }
+    let direct = false;
     const done = button(
-      "Посмотреть",
-      () => {
+      "Отправить кружок",
+      (event) => {
+        direct = event.isTrusted;
         keep = true;
         done.disabled = true;
         stop();
@@ -322,6 +332,7 @@ export function circleButton(dialog, files) {
             "Кружок." + (type === "video/mp4" ? "mp4" : "webm"),
             { type },
           ),
+          direct,
         );
       };
       recorder.start(1000);

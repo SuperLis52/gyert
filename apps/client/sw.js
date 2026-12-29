@@ -21,3 +21,18 @@ self.addEventListener("fetch", (event) => {
         ),
     );
 });
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const page = windows.find((w) => new URL(w.url).pathname === "/");
+      if (page) return page.focus();
+      return self.clients.openWindow("/");
+    })(),
+  );
+});

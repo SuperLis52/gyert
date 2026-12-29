@@ -1145,15 +1145,12 @@ async function run() {
     await expect(q.locator("dialog audio")).toBeVisible({ timeout });
     await q.keyboard.press("Escape");
     stage = "circle-camera";
+    await p.locator(".composer textarea").fill("draft");
     await p.locator(".video-note").click();
     await p
-      .getByRole("button", { name: "Посмотреть", exact: true })
+      .getByRole("button", { name: "Отправить кружок", exact: true })
       .click({ timeout });
-    await expect(p.locator("dialog input[value=circle]")).toBeChecked({
-      timeout,
-    });
-    await p.locator("dialog .primary").click();
-    await p.locator(".composer button[type=submit]").click();
+    await expect(p.locator(".composer textarea")).toHaveValue("draft");
     await q.locator(".clip-play").click({ timeout });
     await expect
       .poll(() => q.locator("gyert-clip video").evaluate((v) => v.videoWidth), {

@@ -387,7 +387,7 @@ export function fileCard(msg, me, peer, request, dialog, saved = false) {
   if (
     !saved &&
     file.shape === "circle" &&
-    /^Кружок\.(mp4|webm)$/i.test(file.name)
+    /^Кружок\.(mp4|webm|mov)$/i.test(file.name)
   )
     return clip(msg, me, peer, request, open);
   return open;

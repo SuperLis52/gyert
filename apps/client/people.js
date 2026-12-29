@@ -1146,7 +1146,16 @@ export function createPeople({
           notice.close();
         };
       } catch {
-        /* Some mobile browsers require a service worker. */
+        navigator.serviceWorker
+          ?.getRegistration()
+          ?.then((registration) =>
+            registration?.showNotification(t.title, {
+              body: t.incoming,
+              tag: "gyert",
+              icon: "/mark.svg",
+            }),
+          )
+          .catch(() => {});
       }
     }
     toast?.remove();

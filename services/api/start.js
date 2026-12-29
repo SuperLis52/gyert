@@ -1,7 +1,7 @@
 import { cleanAlpha } from "./alphaCleanup.js";
 import { transferNumber } from "./transfer.js";
 import { provisionFounder } from "./founder.js";
-import { purgeExpiredAttachments } from "./attachments.js";
+import { capacityReport, purgeExpiredAttachments } from "./attachments.js";
 import { serviceDatabase } from "./connection.js";
 import pg from "pg";
 import { createApp } from "./app.js";
@@ -47,7 +47,14 @@ async function start() {
     );
   }
   const app = await createApp(pool, process.env);
+  function monitor() {
+    capacityReport(pool)
+      .then((stats) => console.log("Gyert capacity " + JSON.stringify(stats)))
+      .catch(() => console.error("capacity check failed"));
+  }
+  monitor();
   const cleanup = setInterval(() => {
+    monitor();
     purgeExpiredAttachments(pool).catch(() =>
       console.error("upload cleanup failed"),
     );

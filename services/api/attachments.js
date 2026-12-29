@@ -6,7 +6,17 @@ import { mayMessage } from "./profiles.js";
 const MiB = 1024 * 1024;
 export const MAX_FILE_BYTES = 5 * MiB;
 const USER_BYTES = 25 * MiB;
-const TOTAL_BYTES = 180 * MiB;
+function capacity(raw, fallback) {
+  const size = Number(raw);
+  return Number.isSafeInteger(size) && size >= 1 && size <= 102400
+    ? size * MiB
+    : fallback * MiB;
+}
+const TOTAL_BYTES = capacity(process.env.GYERT_MEDIA_MIB, 180);
+const FEED_BYTES = Math.min(
+  TOTAL_BYTES,
+  capacity(process.env.GYERT_FEED_MIB, 60),
+);
 // Binary ciphertext includes the two public-key packets and a signature.
 // Plaintext length and MIME must be checked separately after client decryption.
 const MAX_PACKET = MAX_FILE_BYTES + 4096;
@@ -209,6 +219,16 @@ export function attachments(app, { pool, limit }, secured) {
 
 // All upload paths hold advisory lock 734854 through the insert.
 export async function mediaQuota(c, owner, additional, feed = false) {
+  const usage = await usageTotals(c, owner);
+  check(
+    Number(usage.personal) + additional <= USER_BYTES &&
+      Number(usage.total) + additional <= TOTAL_BYTES &&
+      (!feed || Number(usage.videos) + additional <= FEED_BYTES),
+    413,
+  );
+}
+
+async function usageTotals(c, owner) {
   const {
     rows: [usage],
   } = await c.query(
@@ -218,10 +238,23 @@ export async function mediaQuota(c, owner, additional, feed = false) {
   FROM (SELECT sender_id,bytes,false AS is_feed FROM attachments UNION ALL SELECT author,bytes,true FROM feed_posts UNION ALL SELECT author,bytes,true FROM stories UNION ALL SELECT owner,octet_length(media),false FROM saved_messages WHERE media IS NOT NULL) AS usage`,
     [owner],
   );
-  check(
-    Number(usage.personal) + additional <= USER_BYTES &&
-      Number(usage.total) + additional <= TOTAL_BYTES &&
-      (!feed || Number(usage.videos) + additional <= 60 * MiB),
-    413,
-  );
+
+  return usage;
+}
+export async function capacityReport(pool) {
+  const usage = await usageTotals(pool, null);
+  const {
+    rows: [accounts],
+  } = await pool.query(`SELECT count(*)::int AS total,
+ count(*) FILTER(WHERE u.username ~ '^test[0-9a-f]{12}$')::int AS synthetic_pattern,
+ count(*) FILTER(WHERE u.username !~ '^test[0-9a-f]{12}$' AND v.user_id IS NOT NULL)::int AS verified_nonpattern
+ FROM identities i JOIN users u ON u.id=i.user_id LEFT JOIN verified_email v ON v.user_id=u.id`);
+  const mediaPercent = Math.ceil((Number(usage.total) * 100) / TOTAL_BYTES);
+  const feedPercent = Math.ceil((Number(usage.videos) * 100) / FEED_BYTES);
+  return {
+    ...accounts,
+    mediaPercent,
+    feedPercent,
+    nearLimit: Math.max(mediaPercent, feedPercent) >= 80,
+  };
 }
