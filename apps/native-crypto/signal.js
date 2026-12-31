@@ -10,6 +10,23 @@ class Identities extends S.IdentityKeyStore {
   #private = S.PrivateKey.generate();
   #registration = randomInt(1, 16381);
   #peers = new Map();
+  constructor(state) {
+    super();
+    if (state) {
+      this.#private = S.PrivateKey.deserialize(state.key);
+      this.#registration = state.registration;
+      this.#peers = new Map(
+        state.peers.map(([name, k]) => [name, S.PublicKey.deserialize(k)]),
+      );
+    }
+  }
+  snapshot() {
+    return {
+      key: this.#private.serialize(),
+      registration: this.#registration,
+      peers: Array.from(this.#peers, ([name, k]) => [name, k.serialize()]),
+    };
+  }
   async getIdentityKey() {
     return this.#private;
   }
@@ -60,6 +77,45 @@ export class EphemeralDevice {
   #signed = new Map();
   #kem = new Map();
   #tail = Promise.resolve();
+  static async stored(store, uuid, deviceId, method, args) {
+    const row = store.read();
+    const device = new EphemeralDevice(uuid, deviceId);
+    if (row) {
+      const state = row.state;
+      const records = (entries, type) =>
+        new Map(entries.map(([n, v]) => [n, type.deserialize(v)]));
+      device.#identity = new Identities(state.identity);
+      device.#sessions = new Map(state.sessions);
+      device.#keys = records(state.keys, S.PreKeyRecord);
+      device.#signed = records(state.signed, S.SignedPreKeyRecord);
+      device.#kem = records(state.kem, S.KyberPreKeyRecord);
+    }
+    if (!row && method !== "create") throw Error("Missing device state");
+    if (row && method === "create") throw Error("Device already exists");
+    if (
+      ![
+        "create",
+        "pinVerifiedDevice",
+        "publicIdentity",
+        "establish",
+        "issueBundle",
+        "send",
+        "receive",
+      ].includes(method)
+    )
+      throw Error("Unknown operation");
+    const result = method === "create" ? null : await device[method](...args);
+    const records = (map) => Array.from(map, ([n, v]) => [n, v.serialize()]);
+    if (method !== "publicIdentity")
+      store.commit(row?.revision ?? 0, {
+        identity: device.#identity.snapshot(),
+        sessions: [...device.#sessions],
+        keys: records(device.#keys),
+        signed: records(device.#signed),
+        kem: records(device.#kem),
+      });
+    return result;
+  }
   constructor(uuid, deviceId) {
     Object.defineProperty(this, "address", {
       value: S.ProtocolAddress.new(uuid, deviceId),
